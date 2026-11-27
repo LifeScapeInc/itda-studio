@@ -27,6 +27,7 @@ export type GenerationShot = {
   imageUrl?: string;
   fidelity?: FidelityEvaluation;
   brandFit?: FidelityEvaluation;
+  technicalQuality?: FidelityEvaluation;
   error?: string;
 };
 

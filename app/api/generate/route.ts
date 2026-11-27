@@ -1,3 +1,4 @@
+import { evaluateTechnicalQuality } from "@/system/server/technical-quality-evaluation";
 import type { GenerationApiRequest, GenerationApiResponse, } from "@/system/create/generation-api";
 import { getOpenAIApiKey } from "@/system/server/app-settings";
 import { imageResponseTokenUsage } from "@/system/usage/token-usage";
@@ -136,6 +137,7 @@ export async function POST(request: Request): Promise<Response> {
                 images: [await persistImage(mockImage(body))],
                 fidelityEvaluations: [{ status: "not_applicable", reason: "목업 이미지는 평가하지 않습니다." }],
                 brandFitEvaluations: [{ status: "not_applicable", reason: "목업 이미지는 평가하지 않습니다." }],
+                technicalQualityEvaluations: [{ status: "not_applicable", reason: "목업 이미지는 평가하지 않습니다." }],
                 note: body.mockMode
                     ? "설정에서 목업 모드를 사용해 생성했습니다."
                     : "API 키가 연결되지 않아 목업으로 생성했습니다.",
@@ -143,9 +145,10 @@ export async function POST(request: Request): Promise<Response> {
             return Response.json(response);
         }
         const result = await runOpenAIImageEdit(body, apiKey);
-        const [fidelityEvaluations, brandFitEvaluations] = await Promise.all([
+        const [fidelityEvaluations, brandFitEvaluations, technicalQualityEvaluations] = await Promise.all([
             Promise.all(result.images.map(image => evaluateFidelity(body.productImage, image))),
             Promise.all(result.images.map(image => evaluateBrandFit(image, body.brandId))),
+            Promise.all(result.images.map(image => evaluateTechnicalQuality(body.productImage, image))),
         ]);
         const response: GenerationApiResponse = {
             mock: false,
@@ -153,6 +156,7 @@ export async function POST(request: Request): Promise<Response> {
             images: await Promise.all(result.images.map(persistImage)),
             fidelityEvaluations,
             brandFitEvaluations,
+            technicalQualityEvaluations,
             tokenUsage: imageResponseTokenUsage(result.usage),
             metadata: { model: result.model },
             note: `실제 생성 완료 · ${result.quality} · ${result.size}`,

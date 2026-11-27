@@ -19,6 +19,7 @@ export type GenerationApiResponse = {
   images: string[];
   fidelityEvaluations?: FidelityEvaluation[];
   brandFitEvaluations?: FidelityEvaluation[];
+  technicalQualityEvaluations?: FidelityEvaluation[];
   note: string;
   tokenUsage?: TokenUsage;
   metadata?: {

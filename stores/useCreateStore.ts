@@ -303,6 +303,7 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
     set(current => ({ reevaluatingIds: [...current.reevaluatingIds, id] }));
     let fidelity: NonNullable<GenerationShot["fidelity"]>;
     let brandFit: GenerationShot["brandFit"];
+    let technicalQuality: GenerationShot["technicalQuality"];
     try {
       if (!original) throw new Error("원본 제품 이미지가 없어 재평가할 수 없습니다.");
       const response = await fetch("/api/evaluate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ originalImage: original, generatedImage: shot.imageUrl, brandId: brand?.id }) });
@@ -310,13 +311,15 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
       if (!response.ok || !result.fidelity) throw new Error(result.error ?? "재평가에 실패했습니다.");
       fidelity = result.fidelity;
       brandFit = result.brandFit;
+      technicalQuality = result.technicalQuality;
     } catch (error) {
       fidelity = { status: "unavailable", reason: error instanceof Error ? error.message : "재평가에 실패했습니다." };
       brandFit = fidelity;
+      technicalQuality = fidelity;
     }
     set(current => {
       const update = <T extends GenerationShot>(image: T): T => image.id === id && image.status === "done" && image.imageUrl === shot.imageUrl ? {
-        ...image, fidelity, brandFit,
+        ...image, fidelity, brandFit, technicalQuality,
         metadata: {
           ...shot.metadata,
           brandSelection: brand ? { ...brand } : null,
@@ -629,7 +632,7 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
         model: result.metadata?.model ?? "unknown-image-model", contentSet: shot.metadata.generationSettings?.contentSet ?? null,
         shotId, shotLabel: shot.label, ratio: shot.ratio, quality, hasReference: Boolean(referenceImage),
       }));
-      updateShot({ status: "done", imageUrl: result.images[0], fidelity: result.fidelityEvaluations?.[0], brandFit: result.brandFitEvaluations?.[0], error: undefined, metadata: { ...shot.metadata, generatedAt: new Date().toISOString() } }, "다시 생성이 완료되었습니다.");
+      updateShot({ status: "done", imageUrl: result.images[0], fidelity: result.fidelityEvaluations?.[0], brandFit: result.brandFitEvaluations?.[0], technicalQuality: result.technicalQualityEvaluations?.[0], error: undefined, metadata: { ...shot.metadata, generatedAt: new Date().toISOString() } }, "다시 생성이 완료되었습니다.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "이미지를 다시 생성하지 못했습니다.";
       updateShot({ status: shot.imageUrl ? "done" : "error", error: message }, message);
@@ -879,7 +882,7 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
                 status: "done",
                 imageUrl: result.images[0],
                 fidelity: result.fidelityEvaluations?.[0],
-                brandFit: result.brandFitEvaluations?.[0],
+                brandFit: result.brandFitEvaluations?.[0], technicalQuality: result.technicalQualityEvaluations?.[0],
               }
             : item,
           ) as LibraryGenerationShot[];

@@ -1,3 +1,4 @@
+import { evaluateTechnicalQuality } from "@/system/server/technical-quality-evaluation";
 import { evaluateFidelity } from "@/system/server/fidelity-evaluation";
 import { evaluateBrandFit } from "@/system/server/brand-fit-evaluation";
 
@@ -11,9 +12,10 @@ export async function POST(request: Request) {
   if (body.brandId != null && (typeof body.brandId !== "string" || !body.brandId.trim())) {
     return Response.json({ error: "브랜드 ID가 올바르지 않습니다." }, { status: 400 });
   }
-  const [fidelity, brandFit] = await Promise.all([
+  const [fidelity, brandFit, technicalQuality] = await Promise.all([
     evaluateFidelity(body.originalImage, body.generatedImage),
     evaluateBrandFit(body.generatedImage, body.brandId as string | null | undefined),
+    evaluateTechnicalQuality(body.originalImage, body.generatedImage),
   ]);
-  return Response.json({ fidelity, brandFit });
+  return Response.json({ fidelity, brandFit, technicalQuality });
 }

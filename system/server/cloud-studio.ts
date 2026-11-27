@@ -93,6 +93,10 @@ type EvaluationRow = {
     bf: number | null;
     bf_version: string | null;
     bf_reason: string | null;
+    tq_status: FidelityEvaluation["status"] | null;
+    tq: number | null;
+    tq_version: string | null;
+    tq_reason: string | null;
     evaluated_at: string;
 };
 type RevisionRow = {
@@ -129,6 +133,7 @@ export async function loadHistories(): Promise<GenerationHistorySet[]> {
             return { id: m._clientId ?? s.id, label: s.label, ratio: s.ratio, resolution: s.resolution, status: s.asset_id ? "done" : interrupted ? "error" : m.status ?? "error", imageUrl: s.asset_id ? assetUrl(s.asset_id) : undefined,
                 error: interrupted ? "중단된 생성입니다. 다시 생성해 주세요." : m.error, bookmarked: bookmarks.some(b => b.asset_id === s.asset_id),
                 fidelity: evaluation?.fidelity_status ? (evaluation.fidelity_status === "scored" ? { status: "scored", score: Number(evaluation.fidelity), modelVersion: evaluation.fidelity_version! } : { status: evaluation.fidelity_status, reason: evaluation.fidelity_reason! }) : undefined,
+                technicalQuality: evaluation?.tq_status ? (evaluation.tq_status === "scored" ? { status: "scored", score: Number(evaluation.tq), modelVersion: evaluation.tq_version! } : { status: evaluation.tq_status, reason: evaluation.tq_reason! }) : undefined,
                 brandFit: evaluation?.bf_status ? (evaluation.bf_status === "scored" ? { status: "scored", score: Number(evaluation.bf), modelVersion: evaluation.bf_version! } : { status: evaluation.bf_status, reason: evaluation.bf_reason! }) : undefined,
                 metadata: { ...m, finalPrompt: s.final_prompt, aiModel: s.model, generatedAt: s.generated_at ?? h.created_at, inputImages: sourceInputs.map(i => ({ kind: i.role === "product" ? "product" : "reference", label: i.label, imageUrl: assetUrl(i.asset_id) })) } };
         }) }));
@@ -152,11 +157,18 @@ export async function saveHistory(history: GenerationHistorySet) {
         });
         const fidelity = s.fidelity;
         const brandFit = s.brandFit;
+        const technicalQuality = s.technicalQuality;
         const brand = s.metadata.brandSelection ?? s.metadata.generationSettings?.brandSelection;
         const original = inputs.find(i => i.role === "product")?.asset_id;
         return { id: canonicalId(s.id, `shot:${history.id}:${s.id}`), label: s.label, position, ratio: s.ratio, resolution: s.resolution, asset_id: file, final_prompt: s.metadata.finalPrompt,
             settings: { ...s.metadata, _clientId: s.id, status: s.status, error: s.error }, model: s.metadata.aiModel, is_mock: /mock|debug/i.test(s.metadata.aiModel), generated_at: s.metadata.generatedAt || null,
             inputs, bookmarked: s.bookmarked, bookmark_snapshot: s,
+            technical_evaluation: file && technicalQuality ? {
+                status: technicalQuality.status,
+                score: technicalQuality.status === "scored" ? technicalQuality.score : null,
+                model_version: technicalQuality.status === "scored" ? technicalQuality.modelVersion : null,
+                reason: technicalQuality.status === "scored" ? null : technicalQuality.reason,
+            } : null,
             brand_evaluation: file && brandFit ? {
                 brand_id: brand?.id ?? null, status: brandFit.status,
                 score: brandFit.status === "scored" ? brandFit.score : null,
