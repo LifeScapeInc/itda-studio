@@ -43,6 +43,7 @@ export function installWorkspaceSync() {
             kind: "studio_cut", project: () => useCreateStore.getState().workspaceProjectId, capture: () => captureCreate(useCreateStore.getState()), subscribe: callback => useCreateStore.subscribe(callback),
             apply: (id, value) => {
                 const snapshot = knownState(value, captureCreate(useCreateStore.getState())) as CreateWorkspaceSnapshot;
+                snapshot.productCategory ??= snapshot.productImage ? "임의 가구" : "";
                 const history = useCreateStore.getState().generationHistory.find(h => h.id === snapshot.activeHistoryId && (h.projectId ?? null) === id);
                 if (snapshot.activeHistoryId) {
                     snapshot.activeHistoryId = history?.id ?? null;

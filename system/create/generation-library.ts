@@ -10,6 +10,7 @@ export type GenerationInputImage = {
     imageUrl: string;
 };
 export type GenerationSettingsSnapshot = {
+    productCategory?: string;
     brandSelection?: BrandSelection | null;
     batchEntries?: BatchEntry[];
     contentSet: ContentSetId | null;
@@ -23,6 +24,7 @@ export type GenerationSettingsSnapshot = {
     prompt: string;
 };
 export type GenerationImageMetadata = {
+    productCategory?: string;
     brandSelection?: BrandSelection | null;
     finalPrompt: string;
     generatedAt: string;

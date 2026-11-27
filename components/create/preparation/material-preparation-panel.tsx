@@ -7,6 +7,7 @@ import { readImageFile } from "@/system/create/image-files";
 import type { ReferenceLibraryData } from "@/system/create/reference-library";
 import { BrandAssignment } from "./brand-assignment";
 import { ImageUploadCard } from "./image-upload-card";
+import { ProductCategoryField } from "./product-category-field";
 import {
   MaterialPreparationLayout,
   MaterialPreparationSection,
@@ -33,6 +34,7 @@ export const MaterialPreparationPanel = memo(function MaterialPreparationPanel({
             emptyLabel="가구 이미지 업로드"
             onChange={setProductImage}
           />
+          {productImage && <ProductCategoryField />}
         </MaterialPreparationSection>
 
         <MaterialPreparationSection index={2} title="레퍼런스" actions={<>

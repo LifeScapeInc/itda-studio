@@ -87,7 +87,7 @@ export const GenerationSettingsPanel = memo(function GenerationSettingsPanel() {
   const evaluationMessage = fidelity?.status === "not_applicable"
       ? fidelity.reason
       : overallScore !== undefined
-        ? brandFitScore !== undefined ? "세 평가지표를 동일한 비중으로 반영한 평균 점수입니다." : "객체 무결성과 기술적 품질을 동일한 비중으로 반영한 평균 점수입니다."
+        ? ""
         : "평가 점수가 없습니다.";
   return <Panel aria-label="생성 측면 패널">
     <PanelResizeHandle previewProperty="--settings-width" gap={8} edge="left" label="생성 설정 너비 조절" value={width} minimum={SETTINGS_PANEL_MIN_WIDTH} maximum={SETTINGS_PANEL_MAX_WIDTH} onResize={resize} />

@@ -1,18 +1,29 @@
 import type { FidelityEvaluation } from "@/system/create/fidelity-evaluation";
 import { resolveImage } from "./openai-image";
+import { assetId, getAsset } from "./cloud-assets";
+import { readAsset } from "./cloud-assets";
+import { toFile } from "openai";
 
 export async function evaluateFidelity(
   originalImage: string,
   generatedImage: string,
+  productCategory?: string,
 ): Promise<FidelityEvaluation> {
   try {
+    const originalId = assetId(originalImage);
+    const category = productCategory?.trim()
+      || (originalId ? (await getAsset(originalId)).product_category : null)
+      || "임의 가구";
     const [original, generated] = await Promise.all([
-      resolveImage(originalImage, "original"),
+      originalId
+        ? readAsset(originalId).then(({ bytes, row }) => toFile(bytes, row.filename || "original.png", { type: row.mime_type }))
+        : resolveImage(originalImage, "original"),
       resolveImage(generatedImage, "generated"),
     ]);
     const form = new FormData();
     form.set("original_image", original);
     form.set("generated_image", generated);
+    form.set("category", category);
     const baseUrl = (process.env.CUT_EVALUATION_BASE_URL?.trim()
       || "http://localhost:8000").replace(/\/+$/, "");
     const response = await fetch(`${baseUrl}/api/v1/cut-evaluation/fidelity/predict`, {

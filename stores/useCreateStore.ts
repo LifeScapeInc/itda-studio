@@ -1,4 +1,5 @@
 "use client";
+import { cloudImage } from "@/system/cloud/client";
 import { reportCloudError } from "@/stores/useCloudSyncStore";
 
 import { create } from "zustand";
@@ -56,6 +57,7 @@ export type CreateWorkspaceSnapshot = {
   draftTitle: string;
   batchEntries: BatchEntry[];
   productImage: string | null;
+  productCategory: string;
   referenceImage: string | null;
   brandSelection: BrandSelection | null;
   contentSet: ContentSetId | null;
@@ -79,7 +81,7 @@ export type CreateWorkspaceSnapshot = {
 
 type CreateStore = {
   reevaluatingIds: string[];
-  reevaluateShot: (id: string) => Promise<void>;
+  reevaluateShot: (id: string, useSavedSettings?: boolean) => Promise<void>;
   draftTitle: string;
   renameDraft: (title: string) => void;
   renameHistory: (id: string, title: string) => void;
@@ -96,6 +98,7 @@ type CreateStore = {
   workspaceProjectId: string | null;
   workspaceSnapshots: Record<string, CreateWorkspaceSnapshot>;
   productImage: string | null;
+  productCategory: string;
   referenceImage: string | null;
   brandSelection: BrandSelection | null;
   contentSet: ContentSetId | null;
@@ -120,6 +123,9 @@ type CreateStore = {
   libraryHydrated: boolean;
   setProjectContext: (projectId: string | null) => void;
   setProductImage: (image: string | null) => void;
+  productCategoryStatus: "idle" | "loading" | "error";
+  productCategoryError: string | null;
+  setProductCategory: (category: string) => void;
   setReferenceImage: (image: string | null) => void;
   setBrandSelection: (brand: BrandSelection | null) => void;
   setContentSet: (contentSet: ContentSetId) => void;
@@ -144,6 +150,8 @@ type CreateStore = {
   requestGeneration: (mockMode: boolean) => Promise<GenerationRunResult>;
 };
 
+let categoryRequest = 0;
+let categoryAbort: AbortController | null = null;
 const UNSCOPED_WORKSPACE_KEY = "__unscoped__";
 
 function getWorkspaceKey(projectId: string | null): string {
@@ -155,6 +163,7 @@ function createEmptyWorkspace(): CreateWorkspaceSnapshot {
     draftTitle: "새 생성",
     batchEntries: [newMake("initial")],
     productImage: null,
+    productCategory: "",
     referenceImage: null,
     brandSelection: null,
     contentSet: null,
@@ -180,6 +189,7 @@ export function captureWorkspace(state: CreateStore): CreateWorkspaceSnapshot {
     draftTitle: state.draftTitle,
     batchEntries: cloneBatch(state.batchEntries),
     productImage: state.productImage,
+    productCategory: state.productCategory,
     referenceImage: state.referenceImage,
     brandSelection: state.brandSelection ? { ...state.brandSelection } : null,
     contentSet: state.contentSet,
@@ -266,6 +276,7 @@ function historySettings(shot: LibraryGenerationShot): Partial<CreateWorkspaceSn
           : [{ ...newMake(), quantity: normalizeQuantity(snapshot?.freeCount ?? 1) }];
       })(),
       productImage,
+      productCategory: snapshot?.productCategory ?? metadata.productCategory ?? "임의 가구",
       referenceImage,
       brandSelection: snapshot?.brandSelection ? { ...snapshot.brandSelection } : null,
       contentSet: snapshot?.contentSet ?? fallbackContentSet,
@@ -289,7 +300,7 @@ let batchRunning = false;
 
 export const useCreateStore = create<CreateStore>((set, get) => ({
   reevaluatingIds: [],
-  reevaluateShot: async id => {
+  reevaluateShot: async (id, useSavedSettings = false) => {
     const state = get();
     if (state.reevaluatingIds.includes(id)) return;
     const history = state.generationHistory.find(item => item.shots.some(shot => shot.id === id));
@@ -300,13 +311,15 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
     const workspaceBrand = state.activeHistoryId === history?.id
       && state.workspaceProjectId === (history?.projectId ?? null) ? state.brandSelection : null;
     const brand = savedBrand ?? workspaceBrand;
+    const productCategory = (!useSavedSettings && state.activeHistoryId === history?.id && state.productImage === original ? state.productCategory : undefined)
+      || shot.metadata.productCategory || shot.metadata.generationSettings?.productCategory;
     set(current => ({ reevaluatingIds: [...current.reevaluatingIds, id] }));
     let fidelity: NonNullable<GenerationShot["fidelity"]>;
     let brandFit: GenerationShot["brandFit"];
     let technicalQuality: GenerationShot["technicalQuality"];
     try {
       if (!original) throw new Error("원본 제품 이미지가 없어 재평가할 수 없습니다.");
-      const response = await fetch("/api/evaluate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ originalImage: original, generatedImage: shot.imageUrl, brandId: brand?.id }) });
+      const response = await fetch("/api/evaluate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ originalImage: original, generatedImage: shot.imageUrl, brandId: brand?.id, productCategory }) });
       const result = await response.json();
       if (!response.ok || !result.fidelity) throw new Error(result.error ?? "재평가에 실패했습니다.");
       fidelity = result.fidelity;
@@ -359,6 +372,9 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
   workspaceProjectId: null,
   workspaceSnapshots: {},
   productImage: null,
+  productCategoryStatus: "idle",
+  productCategoryError: null,
+  productCategory: "",
   referenceImage: null,
   brandSelection: null,
   contentSet: null,
@@ -383,6 +399,8 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
     const current = get();
     if (current.workspaceProjectId === workspaceProjectId) return;
 
+    categoryRequest++;
+    categoryAbort?.abort();
     const workspaceSnapshots = {
       ...current.workspaceSnapshots,
       [getWorkspaceKey(current.workspaceProjectId)]: captureWorkspace(current),
@@ -397,12 +415,38 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
 
     set({
       ...nextWorkspace,
+      productCategoryStatus: "idle",
       workspaceProjectId,
       workspaceSnapshots,
     });
   },
   setProductImage: (productImage) => {
-    set({ productImage, generationRequested: false });
+    const requestId = ++categoryRequest;
+    categoryAbort?.abort();
+    categoryAbort = new AbortController();
+    const signal = categoryAbort.signal;
+    const projectId = get().workspaceProjectId;
+    set({ productImage, productCategory: "", productCategoryStatus: productImage ? "loading" : "idle", productCategoryError: null, generationRequested: false });
+    if (!productImage) return;
+    void (async () => {
+      try {
+        const image = await cloudImage(productImage);
+        if (requestId !== categoryRequest) return;
+        const response = await fetch("/api/product-category", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image }), signal });
+        const result = await response.json();
+        if (!response.ok || typeof result.category !== "string" || !result.category.trim()) throw new Error(typeof result.error === "string" ? result.error : "분류 응답이 올바르지 않습니다. 직접 입력해 주세요.");
+        if (requestId === categoryRequest && get().workspaceProjectId === projectId && get().productImage === productImage) {
+          set({ productCategory: result.category.trim().slice(0, 80), productCategoryStatus: "idle" });
+        }
+      } catch (error) {
+        if (requestId === categoryRequest && get().workspaceProjectId === projectId && get().productImage === productImage) set({ productCategory: "임의 가구", productCategoryStatus: "error", productCategoryError: error instanceof Error ? error.message : "자동 분류하지 못했습니다. 직접 입력해 주세요." });
+      }
+    })();
+  },
+  setProductCategory: (productCategory) => {
+    categoryRequest++;
+    categoryAbort?.abort();
+    set({ productCategory: productCategory.slice(0, 80), productCategoryStatus: "idle", productCategoryError: null });
   },
   setBrandSelection: (brandSelection) => set({ brandSelection }),
   setReferenceImage: (referenceImage) => {
@@ -500,9 +544,11 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
     });
   },
   reuseGenerationSettings: (shot) => {
-
+    categoryRequest++;
+    categoryAbort?.abort();
     set({
       ...historySettings(shot),
+      productCategoryStatus: "idle",
       activeHistoryId: null,
       generationRequested: false,
       generationShots: [],
@@ -513,8 +559,11 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
   restoreHistory: (historyId) => {
     const history = get().generationHistory.find((item) => item.id === historyId);
     if (!history) return;
+    categoryRequest++;
+    categoryAbort?.abort();
     set({
       ...(history.shots[0] ? historySettings(history.shots[0]) : {}),
+      productCategoryStatus: "idle",
       generationPanelTab: "settings",
       activeHistoryId: history.id,
       generationRequested: true,
@@ -601,6 +650,7 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
     const inputs = shot.metadata.inputImages;
     const product = inputs?.find(image => image.kind === "product")?.imageUrl;
     const reference = inputs?.find(image => image.kind === "reference")?.imageUrl;
+    const retryCategory = (current.productImage === product ? current.productCategory : undefined) || shot.metadata.productCategory || shot.metadata.generationSettings?.productCategory || "임의 가구";
     const quality = shot.metadata.generationSettings?.quality ?? QUALITY_OPTIONS.find(option => option.id === shot.metadata.quality || option.label === shot.metadata.quality)?.id ?? "medium";
     const updateShot = (patch: Partial<LibraryGenerationShot>, message: string) => set(state => {
       const generationHistory = state.generationHistory.map(item => item.id === history.id ? { ...item, shots: item.shots.map(image => image.id === shotId ? { ...image, ...patch } : image) } : item);
@@ -621,6 +671,7 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
       const [productImage, referenceImage] = await Promise.all([optimizeImageDataUrl(product), reference ? optimizeImageDataUrl(reference) : Promise.resolve(null)]);
       const response = await fetch("/api/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         productImage, referenceImages: referenceImage ? [referenceImage] : [], prompt: shot.metadata.finalPrompt, quality, ratio: shot.ratio, mockMode,
+        productCategory: retryCategory,
         brandId: (shot.metadata.brandSelection ?? shot.metadata.generationSettings?.brandSelection)?.id,
       }) });
       const result = await response.json().catch(() => ({ error: `서버가 올바르지 않은 응답을 반환했습니다. (${response.status})` })) as GenerationApiResponse | GenerationApiError;
@@ -632,7 +683,9 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
         model: result.metadata?.model ?? "unknown-image-model", contentSet: shot.metadata.generationSettings?.contentSet ?? null,
         shotId, shotLabel: shot.label, ratio: shot.ratio, quality, hasReference: Boolean(referenceImage),
       }));
-      updateShot({ status: "done", imageUrl: result.images[0], fidelity: result.fidelityEvaluations?.[0], brandFit: result.brandFitEvaluations?.[0], technicalQuality: result.technicalQualityEvaluations?.[0], error: undefined, metadata: { ...shot.metadata, generatedAt: new Date().toISOString() } }, "다시 생성이 완료되었습니다.");
+      updateShot({ status: "done", imageUrl: result.images[0], fidelity: result.fidelityEvaluations?.[0], brandFit: result.brandFitEvaluations?.[0], technicalQuality: result.technicalQualityEvaluations?.[0], error: undefined, metadata: { ...shot.metadata, productCategory: retryCategory, ...(shot.metadata.generationSettings ? { generationSettings: { ...shot.metadata.generationSettings, productCategory: retryCategory } } : {}), generatedAt: new Date().toISOString() } }, "다시 생성이 완료되었습니다.");
+      await saveGenerationHistory(get().generationHistory);
+      if (!result.mock) await get().reevaluateShot(shotId, true);
     } catch (error) {
       const message = error instanceof Error ? error.message : "이미지를 다시 생성하지 못했습니다.";
       updateShot({ status: shot.imageUrl ? "done" : "error", error: message }, message);
@@ -721,6 +774,7 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
               }] : []),
             ],
             generationSettings: {
+              productCategory: current.productCategory,
               brandSelection: current.brandSelection ? { ...current.brandSelection } : null,
               batchEntries: cloneBatch(current.batchEntries),
               contentSet: current.contentSet,
@@ -766,6 +820,7 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
     }
 
     let usedActualGeneration = false;
+    const evaluationIds: string[] = [];
     let actualCompleted = 0;
     let completed = 0;
     let failed = 0;
@@ -823,6 +878,7 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             productImage: requestProductImage,
+            productCategory: current.productCategory,
             referenceImages: requestReferenceImage
               ? [requestReferenceImage]
               : [],
@@ -854,6 +910,7 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
         } else {
           usedActualGeneration = true;
           actualCompleted += 1;
+          evaluationIds.push(shot.id);
           if (result.tokenUsage) {
             useTokenUsageStore.getState().recordUsage(
               result.tokenUsage,
@@ -937,6 +994,13 @@ export const useCreateStore = create<CreateStore>((set, get) => ({
       }
     });
 
+    // Every generated result must be committed before any evaluation starts.
+    try {
+      await saveGenerationHistory(get().generationHistory);
+      await runGenerationQueue(evaluationIds, concurrency, async id => { await get().reevaluateShot(id, true); });
+    } catch (error) {
+      reportCloudError(error);
+    }
     batchRunning = false;
     set(state => ({
       isGenerating: queuedRetries.size > 0,

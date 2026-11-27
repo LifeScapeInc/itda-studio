@@ -1,10 +1,7 @@
-import { evaluateTechnicalQuality } from "@/system/server/technical-quality-evaluation";
 import type { GenerationApiRequest, GenerationApiResponse, } from "@/system/create/generation-api";
 import { getOpenAIApiKey } from "@/system/server/app-settings";
 import { imageResponseTokenUsage } from "@/system/usage/token-usage";
 import { runOpenAIImageEdit } from "@/system/server/openai-image";
-import { evaluateFidelity } from "@/system/server/fidelity-evaluation";
-import { evaluateBrandFit } from "@/system/server/brand-fit-evaluation";
 import { persistImage } from "@/system/server/cloud-assets";
 export const maxDuration = 300; // static configuration of Next.js Route Handler
 function isGenerationRequest(value: unknown): value is GenerationApiRequest {
@@ -18,6 +15,7 @@ function isGenerationRequest(value: unknown): value is GenerationApiRequest {
         && Boolean(request.prompt.trim())
         && typeof request.quality === "string"
         && typeof request.ratio === "string"
+        && (request.productCategory == null || (typeof request.productCategory === "string" && request.productCategory.length <= 80))
         && (request.brandId == null || (typeof request.brandId === "string" && Boolean(request.brandId.trim())));
 }
 function mockDimensions(ratio: GenerationApiRequest["ratio"]): [
@@ -145,18 +143,10 @@ export async function POST(request: Request): Promise<Response> {
             return Response.json(response);
         }
         const result = await runOpenAIImageEdit(body, apiKey);
-        const [fidelityEvaluations, brandFitEvaluations, technicalQualityEvaluations] = await Promise.all([
-            Promise.all(result.images.map(image => evaluateFidelity(body.productImage, image))),
-            Promise.all(result.images.map(image => evaluateBrandFit(image, body.brandId))),
-            Promise.all(result.images.map(image => evaluateTechnicalQuality(body.productImage, image))),
-        ]);
         const response: GenerationApiResponse = {
             mock: false,
             prompt: body.prompt,
             images: await Promise.all(result.images.map(persistImage)),
-            fidelityEvaluations,
-            brandFitEvaluations,
-            technicalQualityEvaluations,
             tokenUsage: imageResponseTokenUsage(result.usage),
             metadata: { model: result.model },
             note: `실제 생성 완료 · ${result.quality} · ${result.size}`,

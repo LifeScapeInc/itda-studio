@@ -12,6 +12,7 @@ export type AssetRow = {
     byte_size: number;
     width: number | null;
     height: number | null;
+    product_category: string;
 };
 export const assetUrl = (id: string) => `/api/assets/${id}`;
 export function assetId(source: string) { return /^\/api\/assets\/([0-9a-f-]{36})$/.exec(source)?.[1] ?? null; }

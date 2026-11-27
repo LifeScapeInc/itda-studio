@@ -115,12 +115,14 @@ type BookmarkRow = {
 };
 export async function loadHistories(): Promise<GenerationHistorySet[]> {
     const { owner } = cloudConfig();
-    const [all, projects, shots, inputs, evaluations, bookmarks, revisions] = await Promise.all([
+    const [all, projects, shots, inputs, evaluations, bookmarks, revisions, productAssets] = await Promise.all([
         list<HistoryRow>("generation_histories", "deleted_at=is.null&order=created_at.desc,id"), activeProjects(),
         list<ShotRow>("generation_shots", "deleted_at=is.null&order=position,id"), list<InputRow>("generation_shot_inputs", "order=position,shot_id"),
         list<EvaluationRow>("image_evaluations", "order=evaluated_at.desc,id"), list<BookmarkRow>("bookmarks", `user_id=eq.${owner}&order=created_at,asset_id`),
-        list<RevisionRow>("work_revisions", "is_draft=eq.true&select=id,work_id,lock_version,state&order=id")
+        list<RevisionRow>("work_revisions", "is_draft=eq.true&select=id,work_id,lock_version,state&order=id"),
+        list<{ id: string; product_category: string }>("assets", "mime_type=like.image/*&select=id,product_category")
     ]);
+    const categories = new Map(productAssets.map(asset => [asset.id, asset.product_category]));
     const active = new Set(projects.map(p => p.id));
     return all.filter(h => !h.project_id || active.has(h.project_id)).map(h => ({ id: h.id, projectId: h.project_id, title: h.title, createdAt: h.created_at,
         version: revisions.find(r => r.work_id === h.work_id)?.lock_version ?? 1,
@@ -135,7 +137,7 @@ export async function loadHistories(): Promise<GenerationHistorySet[]> {
                 fidelity: evaluation?.fidelity_status ? (evaluation.fidelity_status === "scored" ? { status: "scored", score: Number(evaluation.fidelity), modelVersion: evaluation.fidelity_version! } : { status: evaluation.fidelity_status, reason: evaluation.fidelity_reason! }) : undefined,
                 technicalQuality: evaluation?.tq_status ? (evaluation.tq_status === "scored" ? { status: "scored", score: Number(evaluation.tq), modelVersion: evaluation.tq_version! } : { status: evaluation.tq_status, reason: evaluation.tq_reason! }) : undefined,
                 brandFit: evaluation?.bf_status ? (evaluation.bf_status === "scored" ? { status: "scored", score: Number(evaluation.bf), modelVersion: evaluation.bf_version! } : { status: evaluation.bf_status, reason: evaluation.bf_reason! }) : undefined,
-                metadata: { ...m, finalPrompt: s.final_prompt, aiModel: s.model, generatedAt: s.generated_at ?? h.created_at, inputImages: sourceInputs.map(i => ({ kind: i.role === "product" ? "product" : "reference", label: i.label, imageUrl: assetUrl(i.asset_id) })) } };
+                metadata: { ...m, productCategory: categories.get(original ?? "") ?? "임의 가구", ...(m.generationSettings ? { generationSettings: { ...m.generationSettings, productCategory: categories.get(original ?? "") ?? m.generationSettings.productCategory ?? "임의 가구" } } : {}), finalPrompt: s.final_prompt, aiModel: s.model, generatedAt: s.generated_at ?? h.created_at, inputImages: sourceInputs.map(i => ({ kind: i.role === "product" ? "product" : "reference", label: i.label, imageUrl: assetUrl(i.asset_id) })) } };
         }) }));
 }
 export async function saveHistory(history: GenerationHistorySet) {
@@ -274,7 +276,13 @@ export async function loadWorkspace(kind: string, projectId: string | null) {
     const rows = await list<RevisionRow>("work_revisions", `work_id=eq.${work}&is_draft=eq.true&order=id`);
     if (projectId && !(await activeProjects()).some(p => p.id === projectId))
         throw new CloudError("프로젝트를 찾을 수 없습니다.", 404);
-    return { state: rows[0]?.state.snapshot ?? null, version: rows[0]?.lock_version ?? 0 };
+    const state = rows[0]?.state.snapshot;
+    if (state && kind === "studio_cut") {
+        const id = typeof state.productImage === "string" ? assetId(state.productImage) : null;
+        const assets = id ? await list<{ product_category: string }>("assets", `id=eq.${id}&select=product_category`) : [];
+        state.productCategory = assets[0]?.product_category ?? (typeof state.productCategory === "string" && state.productCategory.trim() ? state.productCategory : "임의 가구");
+    }
+    return { state: state ?? null, version: rows[0]?.lock_version ?? 0 };
 }
 export async function saveWorkspace(kind: string, projectId: string | null, state: unknown, version: number) {
     if (projectId)

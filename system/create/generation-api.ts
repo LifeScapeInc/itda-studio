@@ -5,6 +5,7 @@ import type { FidelityEvaluation } from "./fidelity-evaluation";
 
 export type GenerationApiRequest = {
   productImage: string;
+  productCategory?: string;
   referenceImages?: string[];
   prompt: string;
   quality: GenerationQuality;
