@@ -175,6 +175,7 @@ export const createGenerationSlice: CreateSlice<GenerationSlice> = (set, get) =>
             hasReference: Boolean(referenceImage),
           }));
         }
+        if (!result.mock) set(state => ({ pendingEvaluationIds: [...state.pendingEvaluationIds, shotId] }));
         updateShot({
           status: "done",
           imageUrl: result.images[0],
@@ -198,6 +199,7 @@ export const createGenerationSlice: CreateSlice<GenerationSlice> = (set, get) =>
         const message = error instanceof Error ? error.message : "이미지를 다시 생성하지 못했습니다.";
         updateShot({ status: shot.imageUrl ? "done" : "error", error: message }, message);
       } finally {
+        set(state => ({ pendingEvaluationIds: state.pendingEvaluationIds.filter(id => id !== shotId) }));
         createRuntime.queuedRetries.delete(shotId);
         set({ isGenerating: isAnyGenerationRunning() });
         await saveGenerationHistory(get().generationHistory).catch(() => undefined);
@@ -399,6 +401,7 @@ export const createGenerationSlice: CreateSlice<GenerationSlice> = (set, get) =>
           usedActualGeneration = true;
           actualCompleted += 1;
           evaluationIds.push(shot.id);
+          set(state => ({ pendingEvaluationIds: [...state.pendingEvaluationIds, shot.id] }));
           if (result.tokenUsage) {
             useTokenUsageStore.getState().recordUsage(
               result.tokenUsage,
@@ -449,6 +452,8 @@ export const createGenerationSlice: CreateSlice<GenerationSlice> = (set, get) =>
       });
     } catch (error) {
       reportCloudError(error);
+    } finally {
+      set(state => ({ pendingEvaluationIds: state.pendingEvaluationIds.filter(id => !evaluationIds.includes(id)) }));
     }
     createRuntime.batchRunning = false;
     set(state => ({

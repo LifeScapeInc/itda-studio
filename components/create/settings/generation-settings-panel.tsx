@@ -2,6 +2,7 @@
 
 import { memo, useState } from "react";
 import { getGenerationBrand } from "@/system/create/generation-brand";
+import { getOverallScore } from "@/system/create/overall-score";
 import styled from "styled-components";
 import { ChevronDown, ChevronRight, ChevronLeft, CircleHelp } from "lucide-react";
 import { PanelResizeHandle } from "@/components/layout/panel-resize-handle";
@@ -81,9 +82,7 @@ export const GenerationSettingsPanel = memo(function GenerationSettingsPanel() {
   const technicalQualityScore = technicalQuality?.status === "scored" ? technicalQuality.score : undefined;
   const fidelityScore = fidelity?.status === "scored" ? fidelity.score : undefined;
   const brandFitScore = brandFit?.status === "scored" ? brandFit.score : undefined;
-  const overallScore = fidelityScore === undefined || technicalQualityScore === undefined ? undefined
-    : brandFitScore !== undefined ? (fidelityScore + technicalQualityScore + brandFitScore) / 3
-      : brandFit?.status === "not_applicable" || !selectedBrand ? (fidelityScore + technicalQualityScore) / 2 : undefined;
+  const overallScore = selected ? getOverallScore(selected, Boolean(selectedBrand)) : undefined;
   const scoreLabel = overallScore === undefined ? "—" : overallScore.toFixed(1);
   const evaluationMessage = fidelity?.status === "not_applicable"
       ? fidelity.reason
@@ -107,7 +106,7 @@ export const GenerationSettingsPanel = memo(function GenerationSettingsPanel() {
       <section><EvaluationTitle><h3>종합 점수</h3><TooltipIconAction type="button" multiline aria-label="종합 점수 설명" caption="객체 무결성, 기술적 품질, 브랜드 적합성 점수를 각각 같은 비중으로 더한 평균입니다. 브랜드 평가 미적용 시 나머지 두 지표의 평균을 표시합니다."><CircleHelp /></TooltipIconAction></EvaluationTitle><span className="score">{scoreLabel}</span><span className="out-of">/ 100</span><p>{evaluationMessage}</p></section>
       {EVALUATION_ITEMS.map(({ label, description }) => {
         const score = label === "객체 무결성" ? fidelityScore : label === "브랜드 적합성" ? brandFitScore : technicalQualityScore;
-        return <section key={label}><div className="score-row"><EvaluationTitle><h3>{label}</h3><TooltipIconAction type="button" multiline aria-label={`${label} 설명`} caption={description}><CircleHelp /></TooltipIconAction></EvaluationTitle><span>{score === undefined ? "—" : score.toFixed(1)} <span className="out-of">/ 100</span></span></div><div className="gauge" aria-label={score === undefined ? `${label} 점수 없음` : `${label} ${score.toFixed(1)}점`}>{score !== undefined && <div className="gauge-fill" style={{ width: `${score}%` }} />}</div><div className="range"><span>0</span><span>100</span></div></section>;
+        return <section key={label}><div className="score-row"><EvaluationTitle><h3>{label}</h3><TooltipIconAction type="button" multiline aria-label={`${label} 설명`} caption={description}><CircleHelp /></TooltipIconAction></EvaluationTitle><span>{score === undefined ? "—" : score.toFixed(1)} <span className="out-of">/ 100</span></span></div><div className="gauge" aria-label={score === undefined ? `${label} 점수 없음` : `${label} ${score.toFixed(1)}점`}>{score !== undefined && <div className="gauge-fill" style={{ width: `${score}%`, background: score < 33 ? "#d9534f" : score < 67 ? "#e69536" : undefined }} />}</div><div className="range"><span>0</span><span>100</span></div></section>;
       })}
     </Evaluation> : <Empty role="tabpanel" id="evaluation-content" aria-labelledby="evaluation-tab">선택된 생성물이 없습니다</Empty>}<RegenerationAction /></>}
   </Panel>;

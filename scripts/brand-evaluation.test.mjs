@@ -31,7 +31,7 @@ for (const scenario of [
       generationSettings: { ...(scenario.nested !== undefined ? { brandSelection: scenario.nested } : {}) },
       ...(scenario.direct !== undefined ? { brandSelection: scenario.direct } : {}) };
     const shot = { id: "shot", status: "done", imageUrl: "result", metadata };
-    let state = { reevaluatingIds: [], activeHistoryId: "history", workspaceProjectId: null,
+    let state = { reevaluatingIds: [], pendingEvaluationIds: [], activeHistoryId: "history", workspaceProjectId: null,
       brandSelection: brand, generationShots: [shot], generationHistory: [{ id: "history", shots: [shot] }] };
     const { createEvaluationSlice } = load("../stores/create/evaluation-slice.ts", {
       "@/system/create/generation-library": { saveGenerationHistory: async () => {} },
