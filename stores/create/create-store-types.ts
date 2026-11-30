@@ -94,6 +94,7 @@ export type GenerationSlice = {
 
 /** Fidelity / BrandFit / TQ evaluation of saved shots. */
 export type EvaluationSlice = {
+  pendingEvaluationIds: string[];
   reevaluatingIds: string[];
   reevaluateShot: (id: string, useSavedSettings?: boolean) => Promise<void>;
 };

@@ -224,6 +224,7 @@ export function GeneratedItem({
     state.generationHistory.find(history => history.id === state.activeHistoryId)?.shots.find(item => item.id === shot.id)?.metadata,
   )));
   const score = getOverallScore(shot, hasBrand);
+  const evaluating = useCreateStore(state => state.reevaluatingIds.includes(shot.id) || state.pendingEvaluationIds.includes(shot.id));
   const scoreLabel = score === undefined ? "-" : score.toFixed(1);
   return (
     <Card
@@ -260,7 +261,9 @@ export function GeneratedItem({
           </BookmarkBadge>
         ) : null}
         {shot.status === "done" && shot.imageUrl ? (
-          <ScoreBadge aria-label={score === undefined ? "종합 점수 미측정" : `종합 점수 ${scoreLabel}점`}>{scoreLabel}</ScoreBadge>
+          <ScoreBadge aria-label={evaluating ? "평가 중" : score === undefined ? "종합 점수 미측정" : `종합 점수 ${scoreLabel}점`} aria-busy={evaluating}>
+            {evaluating ? <LoaderCircle size={13} className="animate-spin" /> : scoreLabel}
+          </ScoreBadge>
         ) : null}
       </Preview>
       <Meta>

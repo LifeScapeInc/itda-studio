@@ -33,6 +33,7 @@ async function requestEvaluation(body: {
 }
 
 export const createEvaluationSlice: CreateSlice<EvaluationSlice> = (set, get) => ({
+  pendingEvaluationIds: [],
   reevaluatingIds: [],
 
   /**
@@ -113,6 +114,7 @@ export const createEvaluationSlice: CreateSlice<EvaluationSlice> = (set, get) =>
         })),
         generationShots: current.generationShots.map(update),
         reevaluatingIds: current.reevaluatingIds.filter(value => value !== id),
+        pendingEvaluationIds: current.pendingEvaluationIds.filter(value => value !== id),
       };
     });
     await saveGenerationHistory(get().generationHistory).catch(() => undefined);
