@@ -6,7 +6,7 @@ import ts from "typescript";
 // The create store is composed of slice modules. Those slices and the pure
 // workspace helpers are loaded for real; every other import resolves to the
 // given mock (or an empty object), so tests control the network and storage.
-const LOCAL_MODULES = /^@\/stores\/create\/|^\.\/|^@\/system\/create\/create-workspace$/;
+const LOCAL_MODULES = /^@\/stores\/create\/|^\.\/|^@\/system\/create\/(create-workspace|generation-brand)$/;
 
 function transpile(file) {
   const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
