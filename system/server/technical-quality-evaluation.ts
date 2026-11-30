@@ -15,8 +15,8 @@ export async function evaluateTechnicalQuality(
 ): Promise<MetricEvaluation> {
   try {
     const [original, generated] = await Promise.all([
-      resolveImage(originalImage, "original"),
-      resolveImage(generatedImage, "generated"),
+      resolveImage(originalImage, "original", true),
+      resolveImage(generatedImage, "generated", true),
     ]);
     const form = new FormData();
     form.set("original_image", original);

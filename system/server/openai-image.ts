@@ -57,12 +57,13 @@ function resolvePublicPath(source: string): string {
 export async function resolveImage(
   source: string,
   name: string,
+  preserveEncoding = false,
 ): Promise<Awaited<ReturnType<typeof toFile>>> {
   const id=assetId(source);
-  if(id)return normalizeImage((await readAsset(id)).bytes,name);
+  if(id)return normalizeImage((await readAsset(id)).bytes,name,preserveEncoding);
   const parsed = parseDataUrl(source);
   if (parsed) {
-    return normalizeImage(parsed.buffer, name);
+    return normalizeImage(parsed.buffer, name, preserveEncoding);
   }
 
   if (!source.startsWith("/")) {
@@ -70,14 +71,27 @@ export async function resolveImage(
   }
 
   const filePath = resolvePublicPath(source);
-  return normalizeImage(await readFile(filePath), name);
+  return normalizeImage(await readFile(filePath), name, preserveEncoding);
 }
 
 async function normalizeImage(
   buffer: Buffer,
   name: string,
+  preserveEncoding = false,
 ): Promise<Awaited<ReturnType<typeof toFile>>> {
   try {
+    if (preserveEncoding) {
+      const metadata = await sharp(buffer, { animated: false }).metadata();
+      if ((metadata.format === "jpeg" || metadata.format === "webp")
+        && metadata.width && metadata.width <= 2048
+        && metadata.height && metadata.height <= 2048
+        && (!metadata.orientation || metadata.orientation === 1)
+        && metadata.space === "srgb" && !metadata.hasAlpha && !metadata.icc) {
+        return toFile(buffer, `${name}.${metadata.format === "jpeg" ? "jpg" : "webp"}`, {
+          type: metadata.format === "jpeg" ? "image/jpeg" : "image/webp",
+        });
+      }
+    }
     const normalized = await sharp(buffer, { animated: false })
       .rotate()
       .toColourspace("srgb")

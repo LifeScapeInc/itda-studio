@@ -19,7 +19,7 @@ export async function evaluateBrandFit(
   try {
     const form = new FormData();
     form.set("brand_id", brandId);
-    form.set("generated_image", await resolveImage(generatedImage, "generated"));
+    form.set("generated_image", await resolveImage(generatedImage, "generated", true));
     const result = await postCutEvaluation(BRAND_FIT, form);
     if (result.status === "unavailable" || result.status === "not_applicable") {
       const reason = typeof result.reason === "string" && result.reason.trim()

@@ -29,7 +29,7 @@ export async function evaluateFidelity(
           { type: row.mime_type },
         ))
         : resolveImage(originalImage, "original"),
-      resolveImage(generatedImage, "generated"),
+      resolveImage(generatedImage, "generated", true),
     ]);
     const form = new FormData();
     form.set("original_image", original);
