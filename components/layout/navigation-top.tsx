@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import styled from "styled-components";
 import { TabProject } from "./tab-project";
 
@@ -18,7 +19,7 @@ const Header = styled.header`
   background: var(--color-background-workspace);
 `;
 
-const Brand = styled.div`
+const Brand = styled(Link)`
   position: relative;
   z-index: 2;
   display: flex;
@@ -38,7 +39,7 @@ const StudioLogo = styled(Image)`
 export function NavigationTop() {
   return (
     <Header>
-      <Brand>
+      <Brand href="/projects" aria-label="ITDA studio 프로젝트 페이지로 이동">
         <StudioLogo
           src="/assets/icon_studio.svg"
           width={116}
