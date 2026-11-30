@@ -60,7 +60,7 @@
 
 - `useImportStore`: case 조회, 이메일별 고객 그룹, 고객/case 선택
 - `useProjectStore`: 프로젝트 생성·조회·삭제와 선택 상태
-- `useCreateStore`: 생성 설정, 업로드 이미지, 생성 상태
+- `useCreateStore`: 생성 설정, 업로드 이미지, 생성 상태. `stores/create/`의 slice(workspace·library·staging·generation·evaluation)를 하나의 store로 조합하며, 순수 snapshot 함수는 `system/create/create-workspace.ts`에 둔다.
 - `useDetailPageStore`: 상세페이지 단계, 업로드 재료, 기획안 후보, 템플릿 타일과 프로젝트별 snapshot
 - `useWorkspaceLayoutStore`: navigation 접힘과 resizable panel 너비
 - `useAppSettingsStore`: API key 연결, mock mode 등 앱 설정

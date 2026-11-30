@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
 import ts from "typescript";
+import { loadCreateStore } from "./lib/load-create-store.mjs";
 const require = createRequire(import.meta.url);
 function load(file, imports = {}, globals = {}) {
  const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
@@ -17,16 +18,14 @@ const deferred = () => { let resolve; const promise = new Promise(yes => { resol
 const tick = () => new Promise(setImmediate);
 function setup() {
  const requests = [];
- const source = readFileSync(new URL("../stores/useCreateStore.ts", import.meta.url), "utf8");
- const imports = Object.fromEntries([...source.matchAll(/from "([^"]+)"/g)].map(match => [match[1], {}]));
- Object.assign(imports, {
+ const imports = {
    zustand: require("zustand"),
    "@/system/create/generation-batch": { newMake: () => ({ id: "initial", kind: "make", purpose: "normal", composition: "default", ratio: "1:1", quantity: 1 }), cloneBatch: structuredClone },
    "@/system/create/image-files": { optimizeImageDataUrl: async image => image },
    "@/system/cloud/client": { cloudImage: async image => image },
    "@/system/create/generation-library": { belongsToProject: (h, id) => (h.projectId ?? null) === id },
- });
- const loaded = load("stores/useCreateStore.ts", imports, { fetch: async (url, options) => { const task = deferred(); requests.push({ ...task, url, options }); return task.promise; } });
+ };
+ const loaded = loadCreateStore(imports, { fetch: async (url, options) => { const task = deferred(); requests.push({ ...task, url, options }); return task.promise; } });
  return { ...loaded, store: loaded.useCreateStore, requests };
 }
 const answer = category => ({ ok: true, json: async () => ({ category }) });

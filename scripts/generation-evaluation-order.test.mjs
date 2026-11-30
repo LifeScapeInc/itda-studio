@@ -1,23 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import vm from "node:vm";
-import { webcrypto } from "node:crypto";
-import ts from "typescript";
+import { loadCreateStore } from "./lib/load-create-store.mjs";
 const require = createRequire(import.meta.url);
-function load(file, imports = {}, globals = {}) {
- const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
- const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
- const compiled = { exports: {} };
- vm.runInNewContext(`(function(require,module,exports){${outputText}\n})`, { crypto: webcrypto, structuredClone, AbortController, ...globals })(name => { assert.ok(name in imports, name); return imports[name]; }, compiled, compiled.exports);
- return compiled.exports;
-}
-
 async function scenario(failFinalSave = false) {
  const events = []; let persisted = 0; let generated = 0; let store;
- const source = readFileSync(new URL("../stores/useCreateStore.ts", import.meta.url), "utf8");
- const imports = Object.fromEntries([...source.matchAll(/from "([^"]+)"/g)].map(match => [match[1], {}]));
+ const imports = {};
  const drafts = ["one", "two"].map(id => ({ id, label: id, ratio: "1:1", resolution: "1024×1024", status: "pending" }));
  Object.assign(imports, {
    zustand: require("zustand"),
@@ -34,7 +22,7 @@ async function scenario(failFinalSave = false) {
       persisted = done; events.push(`save:${done}`);
    } },
  });
- const loaded = load("stores/useCreateStore.ts", imports, { fetch: async (url, options) => {
+ const loaded = loadCreateStore(imports, { fetch: async (url, options) => {
    if (url === "/api/generate") {
      generated++; events.push("generate");
      if (generated === 1) store.getState().setProductCategory("변경된 범주");
