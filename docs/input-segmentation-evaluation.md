@@ -12,6 +12,7 @@
 - Fidelity: `POST /api/v1/cut-evaluation/fidelity/predict`, multipart `original_image`는 추출 PNG 원본 바이트, `generated_image`는 **segmentation하지 않은 생성 결과**, `category`는 제품 범주다.
 - **`original_is_segmented` 옵션은 사용하지 않는다. Python Fidelity 서버는 받은 두 이미지에 추가 segmentation을 수행하지 않고 평가한다.**
 - BF와 TQ는 기존 입력 규격을 유지한다. 생성 결과와 추출본의 DB 연결이 완료된 뒤 지표 호출을 시작한다.
+- 세 지표의 HTTP 호출·응답 검증은 `system/server/cut-evaluation-client.ts`를 공유하며, 결과 타입은 `system/create/metric-evaluation.ts`의 `MetricEvaluation`이다.
 
 당시 Swagger는 Fidelity가 양쪽 이미지를 segmentation한다고 설명했으나, 사용자와 합의한 새 서버 계약은 위와 같다. 원격 Python 구현은 별도 서버에서 반영한다.
 

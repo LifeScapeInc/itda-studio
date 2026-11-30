@@ -5,7 +5,7 @@ import {
   type ContentSetId,
 } from "@/system/create/generation-options";
 import { expandBatch, type BatchEntry } from "./generation-batch";
-import type { FidelityEvaluation } from "./fidelity-evaluation";
+import type { MetricEvaluation } from "./metric-evaluation";
 
 export type GenerationRatio =
   | "1:1"
@@ -25,9 +25,9 @@ export type GenerationShot = {
   resolution: string;
   status: GenerationShotStatus;
   imageUrl?: string;
-  fidelity?: FidelityEvaluation;
-  brandFit?: FidelityEvaluation;
-  technicalQuality?: FidelityEvaluation;
+  fidelity?: MetricEvaluation;
+  brandFit?: MetricEvaluation;
+  technicalQuality?: MetricEvaluation;
   error?: string;
 };
 

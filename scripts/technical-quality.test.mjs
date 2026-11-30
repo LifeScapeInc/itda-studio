@@ -11,7 +11,9 @@ function load(file, imports, globals = {}) {
  return compiled.exports;
 }
 function api(fetch) {
+ const client = load("system/server/cut-evaluation-client.ts", {}, { fetch });
  return load("system/server/technical-quality-evaluation.ts", {
+   "./cut-evaluation-client": client,
    "./openai-image": { resolveImage: async (url, name) => new File([url], `${name}.png`, { type: "image/png" }) },
  }, { File, FormData, fetch }).evaluateTechnicalQuality;
 }

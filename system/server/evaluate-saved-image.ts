@@ -5,7 +5,7 @@ import { ensureInputSegmentation } from "./input-segmentation";
 import { evaluateFidelity } from "./fidelity-evaluation";
 import { evaluateBrandFit } from "./brand-fit-evaluation";
 import { evaluateTechnicalQuality } from "./technical-quality-evaluation";
-import type { FidelityEvaluation } from "@/system/create/fidelity-evaluation";
+import type { MetricEvaluation } from "@/system/create/metric-evaluation";
 
 export async function evaluateSavedImage(original: string, generated: string, productCategory?: string, brandId?: string | null) {
   const { workspace, owner } = cloudConfig();
@@ -31,13 +31,13 @@ export async function evaluateSavedImage(original: string, generated: string, pr
   } catch (error) {
     preparationError = error instanceof Error ? error.message : "평가 준비를 완료하지 못했습니다.";
   }
-  const unavailable: FidelityEvaluation = { status: "unavailable", reason: preparationError || "평가 준비를 완료하지 못했습니다." };
+  const unavailable: MetricEvaluation = { status: "unavailable", reason: preparationError || "평가 준비를 완료하지 못했습니다." };
   const [fidelity, brandFit, technicalQuality] = segmented ? await Promise.all([
     evaluateFidelity(segmented, generated, category),
     evaluateBrandFit(generated, brandId),
     evaluateTechnicalQuality(originalUrl, generated),
   ]) : [unavailable, unavailable, unavailable];
-  const metric = (name: string, evaluation: FidelityEvaluation) => ({
+  const metric = (name: string, evaluation: MetricEvaluation) => ({
     [`${name}_status`]: evaluation.status,
     [name]: evaluation.status === "scored" ? evaluation.score : null,
     [`${name}_version`]: evaluation.status === "scored" ? evaluation.modelVersion : null,

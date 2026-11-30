@@ -11,7 +11,9 @@ function load(file, imports, globals = {}) {
  return compiled.exports;
 }
 function api(fetch, savedCategory) {
+ const client = load("system/server/cut-evaluation-client.ts", {}, { fetch });
  return load("system/server/fidelity-evaluation.ts", {
+   "./cut-evaluation-client": client,
    "./openai-image": { resolveImage: async (url, name) => new File([url], `${name}.png`, { type: "image/png" }) },
    openai: { toFile: async (bytes, name, options) => new File([bytes], name, options) },
    "./cloud-assets": { readAsset: async () => ({ bytes: new Uint8Array([1, 2, 3, 128]), row: { filename: "original-segmented.png", mime_type: "image/png" } }), assetId: source => source.startsWith("/api/assets/") ? "asset" : null, getAsset: async () => ({ product_category: savedCategory }) },

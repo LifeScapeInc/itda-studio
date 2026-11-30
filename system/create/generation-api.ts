@@ -1,7 +1,7 @@
 import type { GenerationQuality } from "@/system/create/generation-options";
 import type { GenerationRatio } from "@/system/create/generation-shots";
 import type { TokenUsage } from "@/system/usage/token-usage";
-import type { FidelityEvaluation } from "./fidelity-evaluation";
+import type { MetricEvaluation } from "./metric-evaluation";
 
 export type GenerationApiRequest = {
   productImage: string;
@@ -18,9 +18,9 @@ export type GenerationApiResponse = {
   mock: boolean;
   prompt: string;
   images: string[];
-  fidelityEvaluations?: FidelityEvaluation[];
-  brandFitEvaluations?: FidelityEvaluation[];
-  technicalQualityEvaluations?: FidelityEvaluation[];
+  fidelityEvaluations?: MetricEvaluation[];
+  brandFitEvaluations?: MetricEvaluation[];
+  technicalQualityEvaluations?: MetricEvaluation[];
   note: string;
   tokenUsage?: TokenUsage;
   metadata?: {

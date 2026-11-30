@@ -9,7 +9,7 @@ import type { StudioProject, ManualProjectInput } from "@/stores/useProjectStore
 import type { BrandCollection } from "@/system/brand/brand-library";
 import type { IntegrationCase } from "@/system/integrations/cases";
 import { getCaseKey } from "@/system/integrations/cases";
-import type { FidelityEvaluation } from "@/system/create/fidelity-evaluation";
+import type { MetricEvaluation } from "@/system/create/metric-evaluation";
 export const uuid = z.uuid();
 export function stableId(key: string) {
     const h = createHash("sha256").update("itda-local-import-v1:" + key).digest("hex");
@@ -84,16 +84,16 @@ type EvaluationRow = {
     id: string;
     asset_id: string;
     original_asset_id: string | null;
-    fidelity_status: FidelityEvaluation["status"] | null;
+    fidelity_status: MetricEvaluation["status"] | null;
     fidelity: number | null;
     fidelity_version: string | null;
     fidelity_reason: string | null;
     brand_id: string | null;
-    bf_status: FidelityEvaluation["status"] | null;
+    bf_status: MetricEvaluation["status"] | null;
     bf: number | null;
     bf_version: string | null;
     bf_reason: string | null;
-    tq_status: FidelityEvaluation["status"] | null;
+    tq_status: MetricEvaluation["status"] | null;
     tq: number | null;
     tq_version: string | null;
     tq_reason: string | null;

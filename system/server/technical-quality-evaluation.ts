@@ -1,10 +1,18 @@
-import type { FidelityEvaluation } from "@/system/create/fidelity-evaluation";
+import type { MetricEvaluation } from "@/system/create/metric-evaluation";
+import {
+  postCutEvaluation,
+  scoredEvaluation,
+  unavailableEvaluation,
+  type CutEvaluationMetric,
+} from "./cut-evaluation-client";
 import { resolveImage } from "./openai-image";
+
+const TECHNICAL_QUALITY: CutEvaluationMetric = { path: "techq/predict", name: "기술적 품질" };
 
 export async function evaluateTechnicalQuality(
   originalImage: string,
   generatedImage: string,
-): Promise<FidelityEvaluation> {
+): Promise<MetricEvaluation> {
   try {
     const [original, generated] = await Promise.all([
       resolveImage(originalImage, "original"),
@@ -13,28 +21,9 @@ export async function evaluateTechnicalQuality(
     const form = new FormData();
     form.set("original_image", original);
     form.set("generated_image", generated);
-    const baseUrl = (process.env.CUT_EVALUATION_BASE_URL?.trim()
-      || "http://localhost:8000").replace(/\/+$/, "");
-    const response = await fetch(`${baseUrl}/api/v1/cut-evaluation/techq/predict`, {
-      method: "POST",
-      body: form,
-      signal: AbortSignal.timeout(60_000),
-      cache: "no-store",
-    });
-    if (!response.ok) {
-      throw new Error(`기술적 품질 평가 서버 오류 (${response.status})`);
-    }
-    const result = await response.json() as { score?: unknown; model_version?: unknown };
-    if (typeof result.score !== "number" || !Number.isFinite(result.score)
-      || result.score < 0 || result.score > 100
-      || typeof result.model_version !== "string" || !result.model_version.trim()) {
-      throw new Error("기술적 품질 평가 응답이 올바르지 않습니다.");
-    }
-    return { status: "scored", score: result.score, modelVersion: result.model_version };
+    const result = await postCutEvaluation(TECHNICAL_QUALITY, form);
+    return scoredEvaluation(TECHNICAL_QUALITY, result.score, result.model_version);
   } catch (error) {
-    return {
-      status: "unavailable",
-      reason: error instanceof Error ? error.message : "기술적 품질을 평가하지 못했습니다.",
-    };
+    return unavailableEvaluation(TECHNICAL_QUALITY, error);
   }
 }
