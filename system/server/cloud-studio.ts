@@ -1,4 +1,5 @@
 import "server-only";
+import { getGenerationBrand } from "@/system/create/generation-brand";
 import { duplicateProjectData } from "@/system/projects/duplicate-project";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -136,7 +137,7 @@ export async function loadHistories(): Promise<GenerationHistorySet[]> {
                 error: interrupted ? "중단된 생성입니다. 다시 생성해 주세요." : m.error, bookmarked: bookmarks.some(b => b.asset_id === s.asset_id),
                 fidelity: evaluation?.fidelity_status ? (evaluation.fidelity_status === "scored" ? { status: "scored", score: Number(evaluation.fidelity), modelVersion: evaluation.fidelity_version! } : { status: evaluation.fidelity_status, reason: evaluation.fidelity_reason! }) : undefined,
                 technicalQuality: evaluation?.tq_status ? (evaluation.tq_status === "scored" ? { status: "scored", score: Number(evaluation.tq), modelVersion: evaluation.tq_version! } : { status: evaluation.tq_status, reason: evaluation.tq_reason! }) : undefined,
-                brandFit: evaluation?.bf_status ? (evaluation.bf_status === "scored" ? { status: "scored", score: Number(evaluation.bf), modelVersion: evaluation.bf_version! } : { status: evaluation.bf_status, reason: evaluation.bf_reason! }) : undefined,
+                brandFit: !getGenerationBrand(m) ? { status: "not_applicable", reason: "브랜드 미지정" } : evaluation?.bf_status ? (evaluation.bf_status === "scored" ? { status: "scored", score: Number(evaluation.bf), modelVersion: evaluation.bf_version! } : { status: evaluation.bf_status, reason: evaluation.bf_reason! }) : undefined,
                 metadata: { ...m, productCategory: categories.get(original ?? "") ?? "임의 가구", ...(m.generationSettings ? { generationSettings: { ...m.generationSettings, productCategory: categories.get(original ?? "") ?? m.generationSettings.productCategory ?? "임의 가구" } } : {}), finalPrompt: s.final_prompt, aiModel: s.model, generatedAt: s.generated_at ?? h.created_at, inputImages: sourceInputs.map(i => ({ kind: i.role === "product" ? "product" : "reference", label: i.label, imageUrl: assetUrl(i.asset_id) })) } };
         }) }));
 }
@@ -158,9 +159,9 @@ export async function saveHistory(history: GenerationHistorySet) {
             return { asset_id: id, role: i.kind, label: i.label, position: counts[i.kind] === undefined ? (counts[i.kind] = 0) : ++counts[i.kind] };
         });
         const fidelity = s.fidelity;
-        const brandFit = s.brandFit;
+        const brand = getGenerationBrand(s.metadata);
+        const brandFit = brand ? s.brandFit : { status: "not_applicable" as const, reason: "브랜드 미지정" };
         const technicalQuality = s.technicalQuality;
-        const brand = s.metadata.brandSelection ?? s.metadata.generationSettings?.brandSelection;
         const original = inputs.find(i => i.role === "product")?.asset_id;
         return { id: canonicalId(s.id, `shot:${history.id}:${s.id}`), label: s.label, position, ratio: s.ratio, resolution: s.resolution, asset_id: file, final_prompt: s.metadata.finalPrompt,
             settings: { ...s.metadata, _clientId: s.id, status: s.status, error: s.error }, model: s.metadata.aiModel, is_mock: /mock|debug/i.test(s.metadata.aiModel), generated_at: s.metadata.generatedAt || null,

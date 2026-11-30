@@ -1,4 +1,5 @@
 import { reportCloudError } from "@/stores/useCloudSyncStore";
+import { getGenerationBrand } from "@/system/create/generation-brand";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useTokenUsageStore } from "@/stores/useTokenUsageStore";
 import { emptySelection } from "@/system/create/create-workspace";
@@ -160,7 +161,7 @@ export const createGenerationSlice: CreateSlice<GenerationSlice> = (set, get) =>
           ratio: shot.ratio,
           mockMode,
           productCategory: retryCategory,
-          brandId: (metadata.brandSelection ?? metadata.generationSettings?.brandSelection)?.id,
+          brandId: getGenerationBrand(metadata)?.id,
         }, "이미지를 다시 생성하지 못했습니다.", invalidResponse);
 
         if (!result.mock && result.tokenUsage) {

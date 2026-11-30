@@ -1,6 +1,7 @@
 import { saveGenerationHistory } from "@/system/create/generation-library";
 import type { GenerationShot } from "@/system/create/generation-shots";
 import type { MetricEvaluation } from "@/system/create/metric-evaluation";
+import { getGenerationBrand } from "@/system/create/generation-brand";
 import type { CreateSlice, EvaluationSlice } from "./create-store-types";
 
 type ShotEvaluations = {
@@ -50,8 +51,10 @@ export const createEvaluationSlice: CreateSlice<EvaluationSlice> = (set, get) =>
     const metadata = shot.metadata;
     const original = metadata.inputImages?.find(image => image.kind === "product")?.imageUrl;
     const isActiveHistory = state.activeHistoryId === history.id;
-    const savedBrand = metadata.brandSelection ?? metadata.generationSettings?.brandSelection;
-    const workspaceBrand = isActiveHistory
+    const savedBrand = getGenerationBrand(metadata);
+    const hasBrandSetting = metadata.brandSelection !== undefined
+      || metadata.generationSettings?.brandSelection !== undefined;
+    const workspaceBrand = !useSavedSettings && !hasBrandSetting && isActiveHistory
       && state.workspaceProjectId === (history.projectId ?? null)
       ? state.brandSelection
       : null;
@@ -73,12 +76,13 @@ export const createEvaluationSlice: CreateSlice<EvaluationSlice> = (set, get) =>
         brandId: brand?.id,
         productCategory,
       });
+      if (!brand) evaluations.brandFit = { status: "not_applicable", reason: "브랜드 미지정" };
     } catch (error) {
       const unavailable: MetricEvaluation = {
         status: "unavailable",
         reason: error instanceof Error ? error.message : "재평가에 실패했습니다.",
       };
-      evaluations = { fidelity: unavailable, brandFit: unavailable, technicalQuality: unavailable };
+      evaluations = { fidelity: unavailable, brandFit: brand ? unavailable : { status: "not_applicable", reason: "브랜드 미지정" }, technicalQuality: unavailable };
     }
 
     const savedBrandSelection = brand ? { ...brand } : null;

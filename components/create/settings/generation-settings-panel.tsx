@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useState } from "react";
+import { getGenerationBrand } from "@/system/create/generation-brand";
 import styled from "styled-components";
 import { ChevronDown, ChevronRight, ChevronLeft, CircleHelp } from "lucide-react";
 import { PanelResizeHandle } from "@/components/layout/panel-resize-handle";
@@ -72,14 +73,14 @@ export const GenerationSettingsPanel = memo(function GenerationSettingsPanel() {
   const renameShot = useCreateStore(s => s.renameShot);
   const activeHistory = history.find(item => item.id === activeHistoryId);
   const fidelity = selected?.fidelity;
-  const brandFit = selected?.brandFit;
+  const selectedMetadata = activeHistory?.shots.find(shot => shot.id === selected?.id)?.metadata;
+  const selectedBrand = getGenerationBrand(selectedMetadata);
+  const brandFit = selectedBrand ? selected?.brandFit : undefined;
   const technicalQuality = selected?.technicalQuality;
   const evaluationUnavailable = fidelity?.status === "unavailable" || brandFit?.status === "unavailable" || technicalQuality?.status === "unavailable";
   const technicalQualityScore = technicalQuality?.status === "scored" ? technicalQuality.score : undefined;
   const fidelityScore = fidelity?.status === "scored" ? fidelity.score : undefined;
   const brandFitScore = brandFit?.status === "scored" ? brandFit.score : undefined;
-  const selectedMetadata = activeHistory?.shots.find(shot => shot.id === selected?.id)?.metadata;
-  const selectedBrand = selectedMetadata?.brandSelection ?? selectedMetadata?.generationSettings?.brandSelection;
   const overallScore = fidelityScore === undefined || technicalQualityScore === undefined ? undefined
     : brandFitScore !== undefined ? (fidelityScore + technicalQualityScore + brandFitScore) / 3
       : brandFit?.status === "not_applicable" || !selectedBrand ? (fidelityScore + technicalQualityScore) / 2 : undefined;

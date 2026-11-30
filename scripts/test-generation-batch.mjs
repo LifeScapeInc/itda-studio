@@ -330,6 +330,24 @@ check("Navigation defaults to compact, expands and returns", () => {
     assert.equal(legacyRequests[1].brandId, assignedBrand.id);
     checks++; console.log("PASS Legacy re-evaluation uses the assigned workspace brand, saves it and retains it on subsequent evaluations");
 
+    const unassigned = structuredClone(store.getState().generationHistory[0]);
+    unassigned.shots[0].metadata.brandSelection = null;
+    unassigned.shots[0].metadata.generationSettings.brandSelection = assignedBrand;
+    store.setState({ generationHistory: [unassigned], generationShots: unassigned.shots, brandSelection: assignedBrand });
+    await store.getState().reevaluateShot(successful.id);
+    assert.equal(legacyRequests.at(-1).brandId, undefined);
+    assert.equal(store.getState().generationShots[0].brandFit.status, "not_applicable");
+    assert.equal(store.getState().generationHistory[0].shots[0].metadata.brandSelection, null);
+
+    const oldUnassigned = structuredClone(unassigned);
+    delete oldUnassigned.shots[0].metadata.brandSelection;
+    delete oldUnassigned.shots[0].metadata.generationSettings.brandSelection;
+    store.setState({ generationHistory: [oldUnassigned], generationShots: oldUnassigned.shots });
+    await store.getState().reevaluateShot(successful.id, true);
+    assert.equal(legacyRequests.at(-1).brandId, undefined);
+    assert.equal(store.getState().generationShots[0].brandFit.status, "not_applicable");
+    checks++; console.log("PASS Explicitly unassigned shots and automatic evaluations never inherit the workspace brand or retain BF scores");
+
     store.setState({ isGenerating: true, activeHistoryId: historyId });
     store.getState().clearStaging(); assert.equal(store.getState().activeHistoryId, null);
     store.getState().reuseGenerationSettings(successful); assert.equal(store.getState().productImage, successful.metadata.inputImages[0].imageUrl);
