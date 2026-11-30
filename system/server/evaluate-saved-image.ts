@@ -36,7 +36,8 @@ async function assertSavedGeneration(originalId: string, generatedId: string): P
 
 /**
  * Prepares the segmented original and links it to the generated asset.
- * Failures are returned as a reason instead of being thrown.
+ * Failures are returned as a reason so that metrics which do not depend on
+ * the segmented original can still run.
  */
 async function prepareSegmentedOriginal(
   originalId: string,
@@ -98,17 +99,15 @@ export async function evaluateSavedImage(
   const category = productCategory?.trim() || source.product_category || DEFAULT_CATEGORY;
   const prepared = await prepareSegmentedOriginal(originalId, generatedId, category);
 
-  const unavailable: MetricEvaluation = {
-    status: "unavailable",
-    reason: "error" in prepared ? prepared.error : PREPARATION_FAILED,
-  };
-  const [fidelity, brandFit, technicalQuality] = "image" in prepared
-    ? await Promise.all([
-      evaluateFidelity(prepared.image, generated, category),
-      evaluateBrandFit(generated, brandId),
-      evaluateTechnicalQuality(originalUrl, generated),
-    ])
-    : [unavailable, unavailable, unavailable];
+  // Only Fidelity compares against the segmented original. BF and TQ use the
+  // full images, so a preparation failure must not hide their scores.
+  const [fidelity, brandFit, technicalQuality] = await Promise.all([
+    "image" in prepared
+      ? evaluateFidelity(prepared.image, generated, category)
+      : Promise.resolve<MetricEvaluation>({ status: "unavailable", reason: prepared.error }),
+    evaluateBrandFit(generated, brandId),
+    evaluateTechnicalQuality(originalUrl, generated),
+  ]);
 
   await db("image_evaluations?on_conflict=workspace_id,asset_id", {
     method: "POST",

@@ -37,8 +37,11 @@ test("a result must already belong to a saved generation before preparation star
  const s = setup({ saved: false }); await assert.rejects(s.evaluateSavedImage("/api/assets/original", "/api/assets/generated"), /저장/);
  assert.equal(s.events.length, 0);
 });
-test("failed preparation preserves the generated asset and records unavailable metrics without calling scorers", async () => {
- const s = setup({ preparationFails: true }); const result = await s.evaluateSavedImage("/api/assets/original", "/api/assets/generated");
- assert.equal(result.fidelity.status, "unavailable"); assert.deepEqual(s.events, ["prepare", "save-scores"]);
+test("failed preparation marks only Fidelity unavailable and still scores BF and TQ", async () => {
+ const s = setup({ preparationFails: true }); const result = await s.evaluateSavedImage("/api/assets/original", "/api/assets/generated", undefined, "11111111-1111-4111-a111-111111111111");
+ assert.equal(result.fidelity.status, "unavailable"); assert.equal(result.fidelity.reason, "preparation failed");
+ assert.equal(result.brandFit.score, 90); assert.equal(result.technicalQuality.score, 90);
+ assert.deepEqual(s.events, ["prepare", "bf", "tq", "save-scores"]);
  assert.equal(s.stored().asset_id, "generated"); assert.equal(s.stored().fidelity, null);
+ assert.equal(s.stored().fidelity_reason, "preparation failed"); assert.equal(s.stored().bf, 90); assert.equal(s.stored().tq, 90);
 });
