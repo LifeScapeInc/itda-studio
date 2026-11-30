@@ -5,6 +5,9 @@ import styled, { keyframes } from "styled-components";
 import { LoadingImage } from "@/components/ui/loading-image";
 import type { GenerationShot } from "@/system/create/generation-shots";
 import { getRatioLabel } from "@/system/create/generation-shots";
+import { getOverallScore } from "@/system/create/overall-score";
+import { getGenerationBrand } from "@/system/create/generation-brand";
+import { useCreateStore } from "@/stores/useCreateStore";
 
 const shimmer = keyframes`
   0% { transform: translateX(-120%); }
@@ -74,6 +77,24 @@ const Preview = styled.div<{
     content: "";
     animation: ${shimmer} 1.25s ease-in-out infinite;
   }
+`;
+
+const ScoreBadge = styled.span`
+  position: absolute;
+  z-index: 3;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  width: 44px;
+  height: 24px;
+  place-items: center;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 72%);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 `;
 
 const BookmarkBadge = styled.span`
@@ -199,6 +220,11 @@ export function GeneratedItem({
   onRetry?: (shotId: string) => void;
   retryDisabled?: boolean;
 }) {
+  const hasBrand = useCreateStore(state => Boolean(getGenerationBrand(
+    state.generationHistory.find(history => history.id === state.activeHistoryId)?.shots.find(item => item.id === shot.id)?.metadata,
+  )));
+  const score = getOverallScore(shot, hasBrand);
+  const scoreLabel = score === undefined ? "-" : score.toFixed(1);
   return (
     <Card
       data-shot-id={shot.id}
@@ -232,6 +258,9 @@ export function GeneratedItem({
           <BookmarkBadge title="북마크됨">
             <Bookmark size={15} fill="currentColor" />
           </BookmarkBadge>
+        ) : null}
+        {shot.status === "done" && shot.imageUrl ? (
+          <ScoreBadge aria-label={score === undefined ? "종합 점수 미측정" : `종합 점수 ${scoreLabel}점`}>{scoreLabel}</ScoreBadge>
         ) : null}
       </Preview>
       <Meta>

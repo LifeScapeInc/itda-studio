@@ -2,6 +2,7 @@
 
 import { memo, useState } from "react";
 import { getGenerationBrand } from "@/system/create/generation-brand";
+import { getOverallScore } from "@/system/create/overall-score";
 import styled from "styled-components";
 import { ChevronDown, ChevronRight, ChevronLeft, CircleHelp } from "lucide-react";
 import { PanelResizeHandle } from "@/components/layout/panel-resize-handle";
@@ -81,9 +82,7 @@ export const GenerationSettingsPanel = memo(function GenerationSettingsPanel() {
   const technicalQualityScore = technicalQuality?.status === "scored" ? technicalQuality.score : undefined;
   const fidelityScore = fidelity?.status === "scored" ? fidelity.score : undefined;
   const brandFitScore = brandFit?.status === "scored" ? brandFit.score : undefined;
-  const overallScore = fidelityScore === undefined || technicalQualityScore === undefined ? undefined
-    : brandFitScore !== undefined ? (fidelityScore + technicalQualityScore + brandFitScore) / 3
-      : brandFit?.status === "not_applicable" || !selectedBrand ? (fidelityScore + technicalQualityScore) / 2 : undefined;
+  const overallScore = selected ? getOverallScore(selected, Boolean(selectedBrand)) : undefined;
   const scoreLabel = overallScore === undefined ? "—" : overallScore.toFixed(1);
   const evaluationMessage = fidelity?.status === "not_applicable"
       ? fidelity.reason
