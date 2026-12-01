@@ -1,4 +1,4 @@
-# ITDA Studio v2.1 Handoff
+# ITDA Studio Handoff
 
 ## 1. 작업 기준과 경로
 

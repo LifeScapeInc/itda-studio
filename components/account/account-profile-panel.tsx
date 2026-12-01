@@ -6,7 +6,7 @@ import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
 
 const Content = styled.div`
   display: flex;
-  width: min(100%, 620px);
+  width: 100%;
   flex-direction: column;
   gap: var(--space-lg);
 `;
@@ -19,23 +19,23 @@ const Identity = styled.div`
 
 const Avatar = styled.span`
   display: grid;
-  width: 52px;
-  height: 52px;
-  flex: 0 0 52px;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
   place-items: center;
-  border: 2px solid var(--color-main-tertiary);
-  border-radius: 50%;
-  background: var(--color-main-primary);
-  color: var(--color-surface);
-  font-size: 18px;
-  font-weight: 700;
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: var(--color-main-neutral);
+  color: var(--color-main-primary);
+  font-size: 14px;
+  font-weight: 500;
 `;
 
 const IdentityCopy = styled.div`
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: var(--space-2xs);
+  gap: var(--space-3xs);
 
   p {
     color: var(--color-label-studio-comment);
@@ -45,21 +45,22 @@ const IdentityCopy = styled.div`
 const Rows = styled.div`
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--color-border);
 `;
 
 const Row = styled.div`
   display: flex;
   min-height: 48px;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: var(--space-md);
-  border-bottom: 1px solid var(--color-border);
+  & + & { border-top: 1px solid var(--color-border); }
 
   span {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2xs);
+    width: 140px;
+    flex-shrink: 0;
     color: var(--color-label-studio-comment);
   }
 `;
@@ -77,7 +78,7 @@ export function AccountProfilePanel() {
         <Identity>
           <Avatar>LS</Avatar>
           <IdentityCopy>
-            <strong className="type-small-body">LifeScape Studio</strong>
+            <strong className="type-xsmall-body">LifeScape Studio</strong>
             <p className="type-xsmall-thin">로컬 워크스페이스 계정</p>
           </IdentityCopy>
         </Identity>

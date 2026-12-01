@@ -168,6 +168,7 @@ export const createGenerationSlice: CreateSlice<GenerationSlice> = (set, get) =>
           useTokenUsageStore.getState().recordUsage(result.tokenUsage, cutGenerationUsageContext({
             model: result.metadata?.model ?? "unknown-image-model",
             contentSet: metadata.generationSettings?.contentSet ?? null,
+            batchEntries: metadata.generationSettings?.batchEntries,
             shotId,
             shotLabel: shot.label,
             ratio: shot.ratio,
@@ -408,6 +409,7 @@ export const createGenerationSlice: CreateSlice<GenerationSlice> = (set, get) =>
               cutGenerationUsageContext({
                 model: result.metadata?.model ?? "unknown-image-model",
                 contentSet: current.contentSet,
+                batchEntries: current.batchEntries,
                 shotId: shot.id,
                 shotLabel: shot.label,
                 ratio: shot.ratio,

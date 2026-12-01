@@ -5,9 +5,11 @@ import styled from "styled-components";
 
 const Heading = styled.div`
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-md);
+  flex-wrap: wrap;
+  strong { font-size: 13px; font-weight: 500; line-height: 1.4; }
 
   p {
     color: var(--color-label-studio-comment);

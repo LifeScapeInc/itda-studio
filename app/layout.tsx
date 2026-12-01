@@ -4,7 +4,7 @@ import { ProjectStoreHydration } from "@/components/projects/project-store-hydra
 import { StyledComponentsRegistry } from "@/system/styles/styled-components-registry";
 import "./globals.css";
 export const metadata: Metadata = {
-  title: "ITDA Studio v2.1",
+  title: "ITDA Studio",
   description: "ITDA 관리자 고객 의뢰 케이스 가져오기"
 };
 export default function RootLayout({

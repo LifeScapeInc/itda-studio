@@ -15,9 +15,9 @@ import { TokenUsageStatistics } from "./token-usage-statistics";
 
 const Content = styled.div`
   display: flex;
-  width: min(100%, 980px);
+  width: 100%;
   flex-direction: column;
-  gap: var(--space-xl);
+  gap: var(--space-lg);
 `;
 
 const UsageSection = styled.section`
@@ -25,7 +25,7 @@ const UsageSection = styled.section`
   min-width: 0;
   flex-direction: column;
   gap: var(--space-sm);
-  padding-top: var(--space-xl);
+  padding-top: var(--space-lg);
   border-top: 1px solid var(--color-border);
 
   &:first-child {
@@ -61,12 +61,14 @@ const MonthButton = styled.button`
   height: 28px;
   place-items: center;
   padding: 0;
+  border: 0;
+  border-radius: 4px;
   background: var(--color-surface);
   color: var(--color-label-studio-comment);
   cursor: pointer;
 
   &:hover:not(:disabled) {
-    border-color: var(--color-main-primary);
+    background: var(--color-main-neutral-light);
     color: var(--color-main-primary);
   }
 
@@ -84,7 +86,10 @@ const MonthLabel = styled.strong`
 const SummaryGrid = styled.div`
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--space-xs);
+  gap: 0;
+  padding: 16px 0;
+  border-radius: 4px;
+  background: var(--color-main-neutral-light);
 
   @media (max-width: 1080px) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -94,18 +99,13 @@ const SummaryGrid = styled.div`
 const Metric = styled.div<{ $primary?: boolean }>`
   display: flex;
   min-width: 0;
-  min-height: 92px;
+  min-height: 64px;
   flex-direction: column;
   justify-content: space-between;
   gap: var(--space-xs);
   padding: var(--space-sm);
-  border: 1px solid ${({ $primary }) => $primary
-    ? "var(--color-main-primary)"
-    : "var(--color-border)"};
-  border-radius: var(--radius-panel);
-  background: ${({ $primary }) => $primary
-    ? "var(--color-main-neutral-light)"
-    : "var(--color-surface)"};
+  border: 0;
+  & + & { border-left: 1px solid var(--color-border); }
 
   span {
     color: var(--color-label-studio-comment);
@@ -114,7 +114,9 @@ const Metric = styled.div<{ $primary?: boolean }>`
   strong {
     overflow: hidden;
     color: var(--color-label-studio-black);
-    font-size: 18px;
+    font-size: ${({ $primary }) => $primary ? "22px" : "18px"};
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -129,7 +131,7 @@ const ChartViewport = styled.div`
 const LineChart = styled.svg`
   display: block;
   width: 100%;
-  min-width: 720px;
+  min-width: 560px;
   height: auto;
 
   .chart-grid {

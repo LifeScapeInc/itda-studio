@@ -3,12 +3,10 @@
 import { ReactNode } from "react";
 import styled from "styled-components";
 
-const GroupHeading = styled.div`
+const GroupHeading = styled.header`
   display: flex;
   flex-direction: column;
   gap: var(--space-3xs);
-  padding-bottom: var(--space-sm);
-  border-bottom: 1px solid var(--color-border);
 
   p {
     color: var(--color-label-studio-comment);
@@ -17,13 +15,14 @@ const GroupHeading = styled.div`
 `;
 
 export function AccountHeader({
-    children
+    children, id
   }: {
     children: ReactNode;
+    id?: string;
   }) {
   return (
     <GroupHeading>
-      <h2 className="type-small-body">{children}</h2>
+      <h2 id={id}>{children}</h2>
     </GroupHeading>
   );
 }

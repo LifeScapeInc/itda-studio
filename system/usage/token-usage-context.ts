@@ -7,6 +7,7 @@ import {
 } from "@/system/create/generation-options";
 import type { GenerationRatio } from "@/system/create/generation-shots";
 import type { TokenUsageContext } from "@/system/usage/token-usage";
+import { expandBatch, GENERATION_PRESETS, getMakeLabel, type BatchEntry } from "@/system/create/generation-batch";
 
 type CutGenerationContextInput = {
   model: string;
@@ -16,6 +17,7 @@ type CutGenerationContextInput = {
   ratio: GenerationRatio;
   quality: GenerationQuality;
   hasReference: boolean;
+  batchEntries?: BatchEntry[];
 };
 
 function optionLabel(
@@ -30,6 +32,15 @@ function cutVariant(input: CutGenerationContextInput): {
   key: string;
   label: string;
 } {
+  if (input.batchEntries) {
+    const shot = expandBatch(input.batchEntries).find(item => input.shotId === item.id || input.shotId.endsWith(`-${item.id}`));
+    const entry = input.batchEntries.find(item => item.id === shot?.makeId);
+    if (shot && entry) {
+      return entry.kind === "preset"
+        ? { key: `preset:${entry.presetId}:${shot.purpose}:${shot.composition}`, label: `프리셋 · ${GENERATION_PRESETS[entry.presetId].label} · ${getMakeLabel(shot)}` }
+        : { key: `make:${shot.purpose}:${shot.composition}`, label: `자유 생성 · ${getMakeLabel(shot)}` };
+    }
+  }
   const angle = ANGLE_VARIATION_OPTIONS.find(option => (
     input.shotId === `angle-${option.id}`
     || input.shotId.endsWith(`-angle-${option.id}`)

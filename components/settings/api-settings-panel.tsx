@@ -7,7 +7,7 @@ import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
 
 const Content = styled.div`
   display: flex;
-  width: min(100%, 820px);
+  width: 100%;
   flex-direction: column;
 `;
 
@@ -15,7 +15,7 @@ const Section = styled.section`
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-md) 0;
+  padding: var(--space-lg) 0;
   border-bottom: 1px solid var(--color-border);
 
   &:first-child {
@@ -42,32 +42,31 @@ const SourceGrid = styled.div`
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-xs);
+  @media (max-width: 1100px) { grid-template-columns: minmax(0, 1fr); }
 `;
 
 const SourceOption = styled.label<{ $selected: boolean }>`
   display: flex;
   min-width: 0;
-  min-height: 120px;
+  min-height: 84px;
   align-items: flex-start;
   gap: var(--space-xs);
   padding: var(--space-sm);
-  border: 1px solid ${({ $selected }) => $selected
-    ? "var(--color-main-primary)"
-    : "var(--color-border)"};
-  border-radius: var(--radius-panel);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
   background: ${({ $selected }) => $selected
     ? "var(--color-main-neutral-light)"
     : "var(--color-surface)"};
   cursor: pointer;
-  transition: border-color 150ms ease, background 150ms ease;
+  transition: background 150ms ease;
 
   &:hover {
-    border-color: var(--color-main-primary);
+    background: var(--color-main-neutral-light);
   }
 
   input {
-    width: 16px;
-    height: 16px;
+    width: 14px;
+    height: 14px;
     flex: 0 0 auto;
     margin: 2px 0 0;
     accent-color: var(--color-main-primary);
@@ -100,10 +99,8 @@ const StatusBox = styled.div<{ $connected: boolean }>`
   align-items: flex-start;
   gap: var(--space-xs);
   padding: var(--space-sm);
-  border: 1px solid ${({ $connected }) => $connected
-    ? "var(--color-main-primary)"
-    : "var(--color-border)"};
-  border-radius: var(--radius-panel);
+  border: 0;
+  border-radius: 4px;
   background: var(--color-main-neutral-light);
 
   svg {
@@ -143,11 +140,11 @@ const Form = styled.form`
 
 const Input = styled.input`
   min-width: 0;
-  height: 42px;
+  height: 32px;
   flex: 1;
   padding: 0 var(--space-xs);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-panel);
+  border-radius: 4px;
   background: var(--color-surface);
   color: var(--color-label-studio-black);
   outline: none;
@@ -156,10 +153,10 @@ const Input = styled.input`
 `;
 
 const PrimaryButton = styled.button`
-  height: 42px;
+  height: 32px;
   padding: 0 var(--space-md);
   border: 0;
-  border-radius: var(--radius-panel);
+  border-radius: 4px;
   background: var(--color-main-primary);
   color: var(--color-surface);
   cursor: pointer;
@@ -177,18 +174,18 @@ const PrimaryButton = styled.button`
 const ResetButton = styled.button`
   display: inline-flex;
   width: fit-content;
-  height: 34px;
+  height: 28px;
   align-items: center;
   gap: var(--space-3xs);
   padding: 0 var(--space-xs);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-panel);
+  border: 0;
+  border-radius: 4px;
   background: transparent;
   color: var(--color-label-studio-comment);
   cursor: pointer;
 
   &:hover:not(:disabled) {
-    border-color: var(--color-main-primary);
+    background: var(--color-main-neutral-light);
     color: var(--color-label-studio-black);
   }
 

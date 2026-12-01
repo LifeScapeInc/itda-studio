@@ -6,7 +6,7 @@ import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
 
 const Content = styled.div`
   display: flex;
-  width: min(100%, 820px);
+  width: 100%;
   flex-direction: column;
 `;
 
@@ -14,8 +14,6 @@ const Section = styled.section`
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding-bottom: var(--space-md);
-  border-bottom: 1px solid var(--color-border);
 `;
 
 const SectionHeading = styled.div`
@@ -32,16 +30,12 @@ const SectionHeading = styled.div`
 const ModeOption = styled.label<{ $active: boolean }>`
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: var(--space-md);
   padding: var(--space-sm);
-  border: 1px solid ${({ $active }) => $active
-    ? "var(--color-main-primary)"
-    : "var(--color-border)"};
-  border-radius: var(--radius-panel);
-  background: ${({ $active }) => $active
-    ? "var(--color-main-neutral-light)"
-    : "var(--color-surface)"};
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: ${({ $active }) => $active ? "var(--color-main-neutral-light)" : "var(--color-surface)"};
   cursor: pointer;
 `;
 
@@ -69,11 +63,20 @@ const ModeCopy = styled.span`
 `;
 
 const Checkbox = styled.input`
-  width: 18px;
+  position: relative;
+  appearance: none;
+  width: 32px;
   height: 18px;
   flex: 0 0 auto;
-  margin: 1px 0 0;
-  accent-color: var(--color-main-primary);
+  margin: 0;
+  border: 0;
+  border-radius: 9px;
+  background: var(--color-label-disabled);
+  cursor: pointer;
+  &::after { content: ""; position: absolute; width: 12px; height: 12px; left: 3px; top: 3px; border-radius: 50%; background: var(--color-surface); transition: transform 160ms ease; }
+  &:checked { background: var(--color-main-primary); }
+  &:checked::after { transform: translateX(14px); }
+  @media (prefers-reduced-motion: reduce) { &::after { transition: none; } }
 `;
 
 const Note = styled.p`
@@ -96,6 +99,12 @@ export function GenerationModePanel() {
           </p>
         </SectionHeading>
         <ModeOption $active={mockMode}>
+          <Checkbox
+            type="checkbox"
+            role="switch"
+            checked={mockMode}
+            onChange={(event) => setMockMode(event.target.checked)}
+          />
           <ModeCopy>
             <FlaskConical size={18} />
             <span>
@@ -105,11 +114,6 @@ export function GenerationModePanel() {
               </small>
             </span>
           </ModeCopy>
-          <Checkbox
-            type="checkbox"
-            checked={mockMode}
-            onChange={(event) => setMockMode(event.target.checked)}
-          />
         </ModeOption>
         {!status?.hasOpenAiApiKey ? (
           <Note className="type-xsmall-thin">
