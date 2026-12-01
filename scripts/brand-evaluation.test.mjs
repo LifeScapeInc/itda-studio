@@ -36,6 +36,10 @@ for (const scenario of [
     const { createEvaluationSlice } = load("../stores/create/evaluation-slice.ts", {
       "@/system/create/generation-library": { saveGenerationHistory: async () => {} },
       "@/system/create/generation-brand": brandModule,
+      "@/system/create/browser-evaluation": { requestBrowserEvaluation: async body => {
+        requested = body;
+        return { fidelity: { status: "scored", score: 90, modelVersion: "f" }, brandFit: { status: "scored", score: 42, modelVersion: "bf" } };
+      } },
     }, { fetch: async (_url, options) => {
       requested = JSON.parse(options.body);
       return { ok: true, json: async () => ({

@@ -23,7 +23,7 @@ test("validates the supplied Python response and keeps palette names/description
 });
 const id = "11111111-1111-4111-a111-111111111111";
 function server(fetch, brands = [{ id }]) {
- const api = load("system/server/brand-analysis.ts", { "server-only": {}, zod: require("zod"), "./cloud-db": { CloudError: class extends Error {}, list: async () => brands }, "@/system/brand/brand-analysis": model }, { fetch });
+ const api = load("system/server/brand-analysis.ts", { "server-only": {}, "./gpu-auth": { gpuServerFetch: fetch }, zod: require("zod"), "./cloud-db": { CloudError: class extends Error {}, list: async () => brands }, "@/system/brand/brand-analysis": model }, { fetch });
  return api;
 }
 test("forwards manual submission without writing analysis to the database", async () => {

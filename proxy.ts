@@ -31,10 +31,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     return NextResponse.next();
   }
 
-  if (pathname.startsWith("/api/")) {
+  if (pathname.startsWith("/api/") || pathname.startsWith("/gpu-dev/")) {
     return NextResponse.json(
       { error: "로그인이 필요합니다.", code: "AUTH_REQUIRED" },
-      { status: 401 },
+      { status: 401, headers: { "Cache-Control": "no-store" } },
     );
   }
 

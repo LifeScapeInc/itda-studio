@@ -20,7 +20,7 @@ begin
  begin
    perform public.studio_commit(ws,owner_id,'workspace',jsonb_set(payload,'{state,productCategory}','"오래된 범주"'));
    raise exception 'Stale save was accepted';
- exception when serialization_failure then null;
+ exception when sqlstate 'PT409' then null;
  end;
  if (select product_category from public.assets where id=image_id)<>'검증 범주' then
    raise exception 'Stale save changed category';

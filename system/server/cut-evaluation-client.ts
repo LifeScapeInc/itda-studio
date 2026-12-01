@@ -1,4 +1,5 @@
 import type { MetricEvaluation } from "@/system/create/metric-evaluation";
+import { gpuServerFetch } from "./gpu-auth";
 
 const REQUEST_TIMEOUT_MS = 60_000;
 
@@ -17,17 +18,12 @@ export type CutEvaluationResponse = {
   reason?: unknown;
 };
 
-function cutEvaluationBaseUrl(): string {
-  return (process.env.CUT_EVALUATION_BASE_URL?.trim() || "http://localhost:8000")
-    .replace(/\/+$/, "");
-}
-
 /** Sends a multipart request to the Python cut-evaluation server. */
 export async function postCutEvaluation(
   metric: CutEvaluationMetric,
   form: FormData,
 ): Promise<CutEvaluationResponse> {
-  const response = await fetch(`${cutEvaluationBaseUrl()}/api/v1/cut-evaluation/${metric.path}`, {
+  const response = await gpuServerFetch(`/api/v1/cut-evaluation/${metric.path}`, {
     method: "POST",
     body: form,
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

@@ -16,11 +16,35 @@ export type AssetRow = {
 };
 export const assetUrl = (id: string) => `/api/assets/${id}`;
 export function assetId(source: string) { return /^\/api\/assets\/([0-9a-f-]{36})$/.exec(source)?.[1] ?? null; }
+// Asset rows are immutable once ready: new content always gets a new ID.
+// A short per-instance cache stops every image request and evaluation step
+// from re-reading the same row. The TTL bounds how long a soft-deleted asset
+// can still be resolved by this instance.
+const ASSET_CACHE_TTL_MS = 60_000;
+const ASSET_CACHE_MAX = 1000;
+const assetCache = new Map<string, { row: AssetRow; expires: number }>();
+const assetLookups = new Map<string, Promise<AssetRow>>();
 export async function getAsset(id: string) {
-    const rows = await list<AssetRow>("assets", `id=eq.${id}&status=eq.ready&deleted_at=is.null`);
-    if (!rows[0])
-        throw new CloudError("파일을 찾을 수 없습니다.", 404);
-    return rows[0];
+    const key = `${cloudConfig().workspace}:${id}`;
+    const cached = assetCache.get(key);
+    if (cached && cached.expires > Date.now())
+        return cached.row;
+    assetCache.delete(key);
+    // Concurrent requests for the same asset share one database lookup.
+    const pending = assetLookups.get(key);
+    if (pending)
+        return pending;
+    const lookup = (async () => {
+        const rows = await list<AssetRow>("assets", `id=eq.${id}&status=eq.ready&deleted_at=is.null`);
+        if (!rows[0])
+            throw new CloudError("파일을 찾을 수 없습니다.", 404);
+        if (assetCache.size >= ASSET_CACHE_MAX)
+            assetCache.delete(assetCache.keys().next().value!);
+        assetCache.set(key, { row: rows[0], expires: Date.now() + ASSET_CACHE_TTL_MS });
+        return rows[0];
+    })().finally(() => assetLookups.delete(key));
+    assetLookups.set(key, lookup);
+    return lookup;
 }
 export async function readAsset(id: string) {
     const row = await getAsset(id);

@@ -24,7 +24,7 @@ begin
   begin
     perform public.studio_commit(ws,u,'history',payload||jsonb_build_object('expected_version',1));
     raise exception 'Stale history save succeeded';
-  exception when serialization_failure then null;end;
+  exception when sqlstate 'PT409' then null;end;
   if(select count(*) from public.image_evaluations where workspace_id=ws)<>1 then raise exception 'Evaluation duplicated on rename';end if;
   if(select count(*) from public.bookmarks where workspace_id=ws)<>1 then raise exception 'Bookmark missing';end if;
   begin
@@ -36,7 +36,7 @@ begin
   begin
     perform public.studio_commit(ws,u,'brand',jsonb_build_object('id',b,'name','stale','expected_version',0,'images','[]'::jsonb));
     raise exception 'Stale brand save succeeded';
-  exception when serialization_failure then null;end;
+  exception when sqlstate 'PT409' then null;end;
   result:=public.studio_commit(ws,u,'workspace',jsonb_build_object('id',editor,'work_id',editor,'revision_id',editor_revision,'kind','studio_cut','project_id',null,'title','editor','expected_version',0,'state',jsonb_build_object('prompt','resume me','activeHistoryId',h),'assets',jsonb_build_array(a)));
   if(select state->'snapshot'->>'prompt' from public.work_revisions where id=editor_revision)<>'resume me' then raise exception 'Workspace state missing';end if;
   if(select work_id from public.editor_sessions where workspace_id=ws)<>editor then raise exception 'Session not linked to editor';end if;
@@ -45,7 +45,7 @@ begin
   begin
     perform public.studio_commit(ws,u,'history',payload||jsonb_build_object('expected_version',2));
     raise exception 'Deleted history resurrected';
-  exception when serialization_failure then null;end;
+  exception when sqlstate 'PT409' then null;end;
   insert into public.usage_records(workspace_id,model,total)values(ws,'legacy-unlinked',5);
   if has_function_privilege('authenticated','public.studio_commit(uuid,uuid,text,jsonb)','execute') or has_function_privilege('anon','public.studio_commit(uuid,uuid,text,jsonb)','execute') then
     raise exception 'Browser role can call server-only transaction';

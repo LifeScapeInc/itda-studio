@@ -2,6 +2,8 @@
 
 데이터 저장 구조: [Supabase·R2 DB 문서](docs/database.md)
 
+GPU 서버 연결·로컬/운영 환경 설정: [GPU API 연동](docs/gpu-api-integration.md)
+
 ITDA Studio는 인테리어, 건축, 브랜딩 등 공간 디자인 및 기획을 위한 올인원 스튜디오 매니지먼트 플랫폼입니다. 프로젝트의 시작부터 완성까지, 그리고 고객 관리부터 리소스 수집까지 디자이너와 기획자가 필요로 하는 모든 기능을 하나의 웹 애플리케이션 안에서 제공합니다.
 
 ## 핵심 기능 (Core Features)

@@ -2,6 +2,7 @@ import { saveGenerationHistory } from "@/system/create/generation-library";
 import type { GenerationShot } from "@/system/create/generation-shots";
 import type { MetricEvaluation } from "@/system/create/metric-evaluation";
 import { getGenerationBrand } from "@/system/create/generation-brand";
+import { requestBrowserEvaluation } from "@/system/create/browser-evaluation";
 import type { CreateSlice, EvaluationSlice } from "./create-store-types";
 
 type ShotEvaluations = {
@@ -16,20 +17,7 @@ async function requestEvaluation(body: {
   brandId?: string;
   productCategory?: string;
 }): Promise<ShotEvaluations> {
-  const response = await fetch("/api/evaluate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const result = await response.json();
-  if (!response.ok || !result.fidelity) {
-    throw new Error(result.error ?? "재평가에 실패했습니다.");
-  }
-  return {
-    fidelity: result.fidelity,
-    brandFit: result.brandFit,
-    technicalQuality: result.technicalQuality,
-  };
+  return requestBrowserEvaluation(body);
 }
 
 export const createEvaluationSlice: CreateSlice<EvaluationSlice> = (set, get) => ({

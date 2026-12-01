@@ -4,7 +4,7 @@ import { CloudError } from "./cloud-db";
 const hash = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
 const hmac = (key: Buffer | string, value: string) => createHmac("sha256", key).update(value).digest();
 const encode = (value: string) => encodeURIComponent(value).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-export async function r2Request(method: "GET" | "PUT" | "HEAD", bucket: string, objectKey: string, body?: Buffer, mimeType?: string) {
+export async function r2Request(method: "GET" | "PUT" | "HEAD" | "DELETE", bucket: string, objectKey: string, body?: Buffer, mimeType?: string) {
     const endpoint = process.env.R2_ENDPOINT;
     const access = process.env.R2_ACCESS_KEY_ID;
     const secret = process.env.R2_SECRET_ACCESS_KEY;

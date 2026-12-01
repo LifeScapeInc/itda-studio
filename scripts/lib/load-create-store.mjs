@@ -36,5 +36,15 @@ function load(file, imports, globals, cache) {
 
 /** Loads `stores/useCreateStore.ts` with its slices and the given mocked imports. */
 export function loadCreateStore(imports = {}, globals = {}) {
-  return load("stores/useCreateStore.ts", imports, globals, new Map());
+  const dependencies = {
+    // Store tests mock the evaluation boundary; GPU transport has its own tests.
+    "@/system/create/browser-evaluation": { requestBrowserEvaluation: async body => {
+      const response = await globals.fetch("/api/evaluate", { method: "POST", body: JSON.stringify(body) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "평가 실패");
+      return result;
+    } },
+    ...imports,
+  };
+  return load("stores/useCreateStore.ts", dependencies, globals, new Map());
 }

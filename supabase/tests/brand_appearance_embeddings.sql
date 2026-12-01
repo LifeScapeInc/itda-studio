@@ -22,7 +22,7 @@ begin
   begin
     perform public.studio_create_brand_pool_snapshot(ws,u,b,sig);
     raise exception 'Missing embeddings accepted';
-  exception when serialization_failure then null; end;
+  exception when sqlstate 'PT409' then null; end;
   begin
     insert into public.asset_appearance_embeddings(workspace_id,asset_id,content_sha256,normalized_image_sha256,encoder_signature,color_embedding,design_embedding)
       values(ws,a,repeat('a',64),repeat('b',64),sig,array[1::real],design);
@@ -64,7 +64,7 @@ begin
   begin
     perform public.studio_create_brand_pool_snapshot(ws,u,b,sig);
     raise exception 'Opposite labels for same image accepted';
-  exception when serialization_failure then null; end;
+  exception when sqlstate 'PT409' then null; end;
   insert into public.brand_fit_evaluations(workspace_id,generated_asset_id,result_content_sha256,generated_embedding_id,brand_id,snapshot_id,encoder_signature,status,score,positive_similarity,scoring_version)
     values(ws,a,repeat('a',64),e,b,(snap->>'id')::uuid,sig,'scored',80,0.8,'bf-test');
   insert into public.brand_fit_evaluations(workspace_id,generated_asset_id,status,reason,scoring_version)

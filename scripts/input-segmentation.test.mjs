@@ -29,6 +29,10 @@ function service({ ready = false, fail = false } = {}) {
    },
    "./cloud-assets": { assetId: image => image.split("/").at(-1), assetUrl: id => `/api/assets/${id}`, storeAsset: async (bytes, type) => { assert.equal(type, "image/png"); assert.deepEqual(bytes, png); events.push("store-r2"); return "/api/assets/segmented"; } },
    "./openai-image": { resolveImage: async () => new File([png], "original.png", { type: "image/png" }) },
+   "./gpu-auth": { gpuServerFetch: async (_url, options) => {
+     calls++; events.push("segment"); assert.equal(options.body.get("method"), "mobile_sam"); assert.ok(options.body.get("label"));
+     return { ok: !fail, status: 503, arrayBuffer: async () => png };
+   } },
  }, { Buffer, File, FormData, fetch: async (_url, options) => {
    calls++; events.push("segment"); assert.equal(options.body.get("method"), "mobile_sam"); assert.ok(options.body.get("label"));
    return { ok: !fail, status: 503, arrayBuffer: async () => png };

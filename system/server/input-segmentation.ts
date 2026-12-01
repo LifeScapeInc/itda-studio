@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { assetId, assetUrl, storeAsset } from "./cloud-assets";
 import { cloudConfig, rpc } from "./cloud-db";
 import { resolveImage } from "./openai-image";
+import { gpuServerFetch } from "./gpu-auth";
 
 type Claim = { id: string; run_id: string; status: "processing" | "ready" | "failed"; segmented_asset_id: string | null; error: string | null; started: boolean };
 const running = new Map<string, Promise<{ cacheId: string; image: string }>>();
@@ -27,8 +28,7 @@ export function ensureInputSegmentation(originalId: string, category: string) {
       const form = new FormData();
       form.set("image", await resolveImage(assetUrl(originalId), "original"));
       form.set("label", category); form.set("method", method);
-      const base = (process.env.CUT_EVALUATION_BASE_URL?.trim() || "http://localhost:8000").replace(/\/+$/, "");
-      const response = await fetch(`${base}/api/v1/segmentation/segment`, { method: "POST", body: form, cache: "no-store", signal: AbortSignal.timeout(120_000) });
+      const response = await gpuServerFetch("/api/v1/segmentation/segment", { method: "POST", body: form, cache: "no-store", signal: AbortSignal.timeout(120_000) });
       if (!response.ok) throw new Error(`평가 준비 서버 오류 (${response.status})`);
       const bytes = Buffer.from(await response.arrayBuffer());
       if (bytes.length > 25 * 1024 * 1024) throw new Error("평가 준비 이미지가 너무 큽니다.");

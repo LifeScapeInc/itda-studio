@@ -11,7 +11,7 @@ function load(file, imports, globals = {}) {
  return compiled.exports;
 }
 function api(fetch) {
- const client = load("system/server/cut-evaluation-client.ts", {}, { fetch });
+ const client = load("system/server/cut-evaluation-client.ts", { "./gpu-auth": { gpuServerFetch: (path, options) => fetch(`http://localhost:8000${path}`, options) } }, { fetch });
  return load("system/server/technical-quality-evaluation.ts", {
    "./cut-evaluation-client": client,
    "./openai-image": { resolveImage: async (url, name) => new File([url], `${name}.png`, { type: "image/png" }) },

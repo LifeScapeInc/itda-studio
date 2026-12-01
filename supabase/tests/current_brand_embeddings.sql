@@ -34,7 +34,7 @@ begin
  begin
    update public.brand_embeddings set encoder_signature='stale update' where brand_id=b;
    raise exception 'Stale aggregate accepted';
- exception when serialization_failure then null; end;
+ exception when sqlstate 'PT409' then null; end;
  insert into public.image_evaluations(workspace_id,asset_id,original_asset_id,brand_id,fidelity,fidelity_status,fidelity_version,bf,bf_status,bf_version)
  values(ws,a,original,b,90,'scored','fidelity-v1',75,'scored','prototype-concentration-v2');
  update public.image_evaluations set bf=80 where workspace_id=ws and asset_id=a;

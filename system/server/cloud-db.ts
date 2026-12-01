@@ -30,7 +30,9 @@ export async function db<T>(resource: string, init: RequestInit = {}): Promise<T
     });
     if (!response.ok) {
         const error = await response.json().catch(() => ({}));
-        if (error.code === "40001")
+        // PT409 is the conflict code raised by studio functions (HTTP 409).
+        // 40001 is kept for databases that have not applied the PT409 migration.
+        if (error.code === "PT409" || error.code === "40001")
             throw new CloudError("다른 화면에서 수정되었습니다. 새로고침 후 다시 저장해 주세요.", 409);
         // Do not expose database payloads or credentials in API responses.
         console.error("Cloud database request failed", { resource: resource.split("?")[0], status: response.status, code: error.code });

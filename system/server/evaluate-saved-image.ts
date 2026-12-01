@@ -17,7 +17,7 @@ export type SavedImageEvaluation = {
 };
 
 /** Confirms the generated asset was saved from a generation that used this original. */
-async function assertSavedGeneration(originalId: string, generatedId: string): Promise<void> {
+export async function assertSavedGeneration(originalId: string, generatedId: string): Promise<void> {
   const shots = await list<{ id: string }>(
     "generation_shots",
     `asset_id=eq.${generatedId}&deleted_at=is.null&select=id`,
@@ -70,13 +70,29 @@ function metricColumns(name: "fidelity" | "bf" | "tq", evaluation: MetricEvaluat
   };
 }
 
+export async function saveImageEvaluations(originalId: string, generatedId: string, brandId: string | null | undefined, results: SavedImageEvaluation) {
+  await db("image_evaluations?on_conflict=workspace_id,asset_id", {
+    method: "POST",
+    headers: { Prefer: "resolution=merge-duplicates" },
+    body: JSON.stringify({
+      workspace_id: cloudConfig().workspace,
+      asset_id: generatedId,
+      original_asset_id: originalId,
+      brand_id: brandId ?? null,
+      ...metricColumns("fidelity", results.fidelity),
+      ...metricColumns("bf", results.brandFit),
+      ...metricColumns("tq", results.technicalQuality),
+      evaluated_at: new Date().toISOString(),
+    }),
+  });
+}
+
 export async function evaluateSavedImage(
   original: string,
   generated: string,
   productCategory?: string,
   brandId?: string | null,
 ): Promise<SavedImageEvaluation> {
-  const { workspace } = cloudConfig();
   const originalUrl = await persistImage(original);
   const generatedId = assetId(generated);
   const originalId = assetId(originalUrl);
@@ -109,19 +125,6 @@ export async function evaluateSavedImage(
     evaluateTechnicalQuality(originalUrl, generated),
   ]);
 
-  await db("image_evaluations?on_conflict=workspace_id,asset_id", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({
-      workspace_id: workspace,
-      asset_id: generatedId,
-      original_asset_id: originalId,
-      brand_id: brandId ?? null,
-      ...metricColumns("fidelity", fidelity),
-      ...metricColumns("bf", brandFit),
-      ...metricColumns("tq", technicalQuality),
-      evaluated_at: new Date().toISOString(),
-    }),
-  });
+  await saveImageEvaluations(originalId, generatedId, brandId, { fidelity, brandFit, technicalQuality });
   return { fidelity, brandFit, technicalQuality };
 }

@@ -24,6 +24,10 @@ type Slot = {
     pending?: unknown;
     timer?: ReturnType<typeof setTimeout>;
     queue: Promise<void>;
+    saving?: boolean;
+    paused?: boolean;
+    observed?: string;
+    saved?: string;
 };
 function knownState(value: unknown, example: unknown) {
     const source = value as Record<string, unknown>;
@@ -39,6 +43,13 @@ function durable(value: unknown): unknown {
     return value;
 }
 export function installWorkspaceSync() {
+    const fileIds = new WeakMap<File, number>();
+    let nextFileId = 0;
+    const signature = (snapshot: unknown) => JSON.stringify(durable(snapshot), (_key, value) => {
+        if (!(value instanceof File)) return value;
+        if (!fileIds.has(value)) fileIds.set(value, ++nextFileId);
+        return { file: fileIds.get(value) };
+    });
     const adapters: Adapter[] = [{
             kind: "studio_cut", project: () => useCreateStore.getState().workspaceProjectId, capture: () => captureCreate(useCreateStore.getState()), subscribe: callback => useCreateStore.subscribe(callback),
             apply: (id, value) => {
@@ -76,20 +87,36 @@ export function installWorkspaceSync() {
                 clearTimeout(slot.timer);
                 slot.timer = undefined;
             }
-            if (!slot.loaded || !slot.pending)
+            if (!slot.loaded || !slot.pending || slot.saving || slot.paused)
                 return slot.queue;
             const snapshot = slot.pending;
             slot.pending = undefined;
-            const task = slot.queue.catch(() => undefined).then(async () => {
+            const snapshotSignature = signature(snapshot);
+            if (snapshotSignature === slot.saved) return slot.queue;
+            slot.saving = true;
+            const task = (async () => {
                 await flushHistorySaves();
                 const state = await portableState(durable(snapshot));
                 const result = await cloudRequest<{
                     version: number;
                 }>("workspace", { kind: adapter.kind, projectId: slot.projectId, state, version: slot.version });
                 slot.version = result.version;
+                slot.saved = snapshotSignature;
+            })().catch(error => {
+                slot.pending ??= snapshot;
+                // A stale version must not be resubmitted on every store update.
+                // Retain local edits and wait for the existing explicit retry UI.
+                slot.paused = true;
+                reportCloudError(error, () => { slot.paused = false; return flush(slot); });
+                throw error;
+            }).finally(() => {
+                slot.saving = false;
+                if (!disposed && !slot.paused && slot.pending) {
+                    slot.timer = setTimeout(() => void flush(slot).catch(() => undefined), 600);
+                }
             });
             slot.queue = task;
-            void task.catch(error => { slot.pending ??= snapshot; reportCloudError(error, () => flush(slot)); });
+            void task.catch(() => undefined);
             return task;
         };
         const load = (projectId: string | null): Promise<void> => {
@@ -121,6 +148,9 @@ export function installWorkspaceSync() {
                     }
                 }
                 slot.loaded = true;
+                const current = adapter.project() === projectId ? adapter.capture() : snapshot;
+                slot.observed = signature(current);
+                slot.saved = slot.observed;
             })().catch(error => { reportCloudError(error, () => load(projectId)); throw error; }).finally(() => { slot.loading = undefined; useCloudSyncStore.setState(s => ({ restoring: Math.max(0, s.restoring - 1) })); });
             return slot.loading;
         };
@@ -137,13 +167,23 @@ export function installWorkspaceSync() {
             const slot = slotFor(projectId);
             if (!slot.loaded)
                 return;
-            slot.pending = adapter.capture();
+            const snapshot = adapter.capture();
+            const nextSignature = signature(snapshot);
+            if (nextSignature === slot.observed) return;
+            slot.observed = nextSignature;
+            slot.pending = snapshot;
+            if (slot.paused) return;
             if (slot.timer)
                 clearTimeout(slot.timer);
             slot.timer = setTimeout(() => void flush(slot).catch(() => undefined), 600);
         }));
         const flushPending = async () => {
-            await Promise.all([...slots.values()].map(async slot => { if (slot.loading) await slot.loading; await flush(slot); }));
+            await Promise.all([...slots.values()].map(async slot => {
+                if (slot.loading) await slot.loading;
+                await flush(slot);
+                // Flush the latest edit too when it arrived during an in-flight save.
+                while (slot.pending && !slot.paused) await flush(slot);
+            }));
         };
         workspaceFlushes.add(flushPending);
         cleanups.push(() => workspaceFlushes.delete(flushPending));
