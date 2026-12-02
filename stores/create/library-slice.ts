@@ -170,6 +170,21 @@ export const createLibrarySlice: CreateSlice<LibrarySlice> = (set, get) => ({
     set({ generationHistory, generationShots });
     saveInBackground(generationHistory);
   },
+  setReviewDecision: (shotId, decision) => {
+    const decide = <T extends GenerationShot>(shot: T): T => {
+      if (shot.id !== shotId || !("metadata" in shot)) return shot;
+      const metadata = { ...(shot as T & { metadata: object }).metadata } as Record<string, unknown>;
+      if (decision) metadata.reviewDecision = { label: decision, decidedAt: new Date().toISOString() };
+      else delete metadata.reviewDecision;
+      return { ...shot, metadata };
+    };
+    const generationHistory = get().generationHistory.map(history => ({
+      ...history,
+      shots: history.shots.map(decide),
+    }));
+    set({ generationHistory, generationShots: get().generationShots.map(decide) });
+    saveInBackground(generationHistory);
+  },
   toggleBookmark: (shotId) => {
     set((state) => {
       const generationHistory = state.generationHistory.map((history) => ({

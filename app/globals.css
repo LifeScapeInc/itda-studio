@@ -39,6 +39,11 @@
   --color-border: #e4e4e3;
   --color-background-workspace: rgb(98.61961007118225% 98.44706058502197% 97.75686264038086%);
   --color-background-panel: #faf9f7;
+  /* Review status: same steps in light and dark; always paired with an icon and label. */
+  --color-status-good: #0aac23;
+  --color-status-warning: #fbb315;
+  --color-status-critical: #dc3c3d;
+  --color-status-on-warning: #0b0b0b;
   --navigation-top-height: 36px;
   --radius-panel: 7px;
   --space-3xs: 4px;

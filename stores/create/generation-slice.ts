@@ -186,6 +186,8 @@ export const createGenerationSlice: CreateSlice<GenerationSlice> = (set, get) =>
           error: undefined,
           metadata: {
             ...metadata,
+            // A new image needs a new review; drop the previous manual label.
+            reviewDecision: undefined,
             productCategory: retryCategory,
             ...(metadata.generationSettings ? {
               generationSettings: { ...metadata.generationSettings, productCategory: retryCategory },

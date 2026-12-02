@@ -18,6 +18,16 @@ import { ButtonAdd } from "./button-add";
 import { ItemProject } from "./item-project";
 import { ProjectCreateOverlay } from "./project-create-overlay";
 import { ProjectDeleteOverlay } from "./project-delete-overlay";
+// Same title row as the import page: title on the left, action on the right.
+const Header = styled.div`
+  display: flex;
+  width: 100%;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-xl);
+  & > header { min-width: 0; flex: 1; }
+`;
 const Scroll = styled(HiddenScrollbar)`min-height:0;flex:1;margin-top:32px;overflow:auto;padding-block:var(--space-3xs)`;
 const Grid = styled.section`display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,336px));align-content:start;gap:var(--space-lg);padding-bottom:96px`;
 export function ProjectsWorkspace() {
@@ -68,10 +78,13 @@ export function ProjectsWorkspace() {
       <NavigationTop />
       <NavigationLeft />
       <WorkspaceContent>
-        <LabelTitle
-          title="프로젝트"
-          description="카드를 더블클릭하면 이어서 작업할 수 있으며, 우클릭 메뉴에서 프로젝트를 복제하거나 삭제할 수 있습니다."
-        />
+        <Header>
+          <LabelTitle
+            title="프로젝트"
+            description="카드를 더블클릭하면 이어서 작업할 수 있으며, 우클릭 메뉴에서 프로젝트를 복제하거나 삭제할 수 있습니다."
+          />
+          <ButtonAdd disabled={!projectsHydrated||projectsLoading} onClick={() => setOpen(true)} />
+        </Header>
         <Scroll>
           {duplicatingId && <p role="status" className="type-medium-thin">프로젝트를 복제하는 중입니다.</p>}
           {projectError ? <div role="alert"><p>{projectError}</p><button type="button" disabled={projectsLoading} onClick={()=>void hydrateProjects().catch(()=>undefined)}>다시 불러오기</button></div>
@@ -117,7 +130,6 @@ export function ProjectsWorkspace() {
             ))}
           </Grid>
         </Scroll>
-        <ButtonAdd disabled={!projectsHydrated||projectsLoading} onClick={() => setOpen(true)} />
       </WorkspaceContent>
       {open ? <ProjectCreateOverlay onClose={() => setOpen(false)} /> : null}
       {deleteTarget ? (

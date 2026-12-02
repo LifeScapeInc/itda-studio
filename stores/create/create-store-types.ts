@@ -76,6 +76,8 @@ export type LibrarySlice = {
   deleteHistory: (historyId: string) => void;
   toggleBookmark: (shotId: string) => void;
   setBookmarks: (shotIds: string[], bookmarked: boolean) => void;
+  /** Sets or clears (null) a reviewer's manual accept/reject label. */
+  setReviewDecision: (shotId: string, decision: "accepted" | "rejected" | null) => void;
 };
 
 /** Shot selection on the staging canvas. */

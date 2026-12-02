@@ -39,6 +39,11 @@ export type GenerationImageMetadata = {
     imageSize: string;
     inputImages?: GenerationInputImage[];
     generationSettings?: GenerationSettingsSnapshot;
+    /** A reviewer's manual label from the monitoring page; it overrides the score band. */
+    reviewDecision?: {
+        label: "accepted" | "rejected";
+        decidedAt: string;
+    };
 };
 export type LibraryGenerationShot = GenerationShot & {
     metadata: GenerationImageMetadata;
