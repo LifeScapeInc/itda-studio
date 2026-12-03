@@ -2,7 +2,7 @@
 
 ## 1. 작업 기준과 경로
 
-- 실제 작업 루트는 `C:\Users\jusmi\Desktop\+\LifeScape\workspace\itda-studio-v2.1`이다.
+- 실제 작업 루트는 `C:\Users\jusmi\Desktop\+\LifeScape\workspace\itda-studio`이다.
 
 ## 2. 기술 구성
 
@@ -199,7 +199,7 @@
 - 현재 변경에는 새 파일 `components/account/token-usage-section-heading.tsx`, `components/account/token-usage-statistics.tsx`, `system/usage/token-usage-context.ts`, `system/usage/token-usage-statistics.ts`가 포함된다. reset, checkout 또는 일괄 정리로 누락하지 않는다.
 - `docs/handoff.md`도 현재 상태 갱신으로 수정되어 있다.
 - 2026-08-24 현재 미커밋 변경을 포함해 `npm run lint`, `npx tsc --noEmit --incremental false`, `npm run build`가 모두 통과했다. 이번 handoff 갱신에서는 별도의 브라우저 interaction 회귀 검사는 실행하지 않았다.
-- Git 명령은 sandbox ownership 때문에 필요할 경우 `git -c safe.directory="C:/Users/jusmi/Desktop/+/LifeScape/workspace/itda-studio-v2.1" ...` 형식으로 실행한다. 전역 Git 설정은 변경하지 않는다.
+- Git 명령은 sandbox ownership 때문에 필요할 경우 `git -c safe.directory="C:/Users/jusmi/Desktop/+/LifeScape/workspace/itda-studio" ...` 형식으로 실행한다. 전역 Git 설정은 변경하지 않는다.
 
 ## 10. 컷 연출 평가·관제 설계 (2026-11-18)
 
