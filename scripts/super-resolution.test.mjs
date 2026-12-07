@@ -232,6 +232,19 @@ test("cancelling a running SR aborts the request and leaves no result; eviction 
   assert.equal(store.getState().results.a, undefined);
 });
 
+test("a closed result can be opened again", async () => {
+  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", {
+    zustand: require("zustand"),
+    "@/system/create/upscale-mask": loadTs("system/create/upscale-mask.ts"),
+    "@/system/create/super-resolution": { SUPER_RESOLUTION_SCALE: 2, requestSuperResolution: async () => png() },
+  });
+  await store.getState().runSuperResolution("shot", "/a", true);
+  store.getState().closeResult("shot");
+  assert.equal(store.getState().results.shot.open, false);
+  store.getState().openResult("shot");
+  assert.equal(store.getState().results.shot.open, true);
+});
+
 test("timeouts and cancels surface as Korean messages", () => {
   const { superResolutionErrorMessage } = loadTs("system/create/super-resolution.ts", {
     "./gpu-client": { gpuFetch: async () => new Response(), gpuError: async () => new Error("gpu") },

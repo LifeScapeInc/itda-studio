@@ -140,6 +140,8 @@ type UpscaleStore = {
   /** Aborts the request in flight for this session and clears its running state. */
   cancelSuperResolution: (key: string) => void;
   closeResult: (key: string) => void;
+  /** Shows a finished result again after it was closed. */
+  openResult: (key: string) => void;
 };
 
 let resultRun = 0;
@@ -241,7 +243,11 @@ export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
   results: {},
   closeResult: key => set(state => {
     const result = state.results[key];
-    return result?.status === "done" ? { results: { ...state.results, [key]: { ...result, open: false } } } : state;
+    return result?.status === "done" && result.open ? { results: { ...state.results, [key]: { ...result, open: false } } } : state;
+  }),
+  openResult: key => set(state => {
+    const result = state.results[key];
+    return result?.status === "done" && !result.open ? { results: { ...state.results, [key]: { ...result, open: true } } } : state;
   }),
   cancelSuperResolution: key => {
     if (get().results[key]?.status !== "running") return;

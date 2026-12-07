@@ -260,6 +260,7 @@ export function UpscaleControls({ sessionKey, src, title, onRename }: { sessionK
     <Footer>
       {result?.status === "error" ? <ResultMessage role="alert">{result.message}</ResultMessage> : null}
       {result?.status === "done" && result.open ? <ResultMessage role="status">{mockMode ? "목업 해상도 개선 결과를 표시하고 있습니다.": ''}</ResultMessage> : null}
+      {result?.status === "done" && !result.open ? <SecondaryAction type="button" onClick={() => useUpscaleStore.getState().openResult(sessionKey)}>마지막 개선 결과 보기</SecondaryAction> : null}
       {running ? <SecondaryAction type="button" onClick={() => useUpscaleStore.getState().cancelSuperResolution(sessionKey)}>해상도 개선 취소</SecondaryAction> : null}
       {/* Same primary button as 생성하기 / 다시 생성 / 재평가, including its hover and disabled states. */}
       <PrimaryIconButton type="button" fullWidth height={42} labelClassName="type-xsmall-body" aria-busy={running} disabled={uploading || running || !canPrepareUpscale(draft)} onClick={improve}>
