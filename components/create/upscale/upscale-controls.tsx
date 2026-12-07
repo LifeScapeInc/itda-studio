@@ -198,16 +198,18 @@ export function UpscaleControls({ sessionKey, src, title, onRename }: { sessionK
       const isSpace = event.code === "Space" || event.key === " ";
       store().setModifiers({ ctrl: event.ctrlKey, shift: event.shiftKey, ...(isSpace ? { space: true } : {}) });
       if (isSpace && target?.closest('[data-upscale-viewport]')) event.preventDefault();
-      if (event.ctrlKey && (event.code === "KeyZ" || event.key.toLowerCase() === "z")) {
+      // Cmd on macOS, Ctrl elsewhere. modifiers.ctrl stays Ctrl-only because it switches the selection mode.
+      const command = event.ctrlKey || event.metaKey;
+      if (command && (event.code === "KeyZ" || event.key.toLowerCase() === "z")) {
         event.preventDefault();
         if (event.shiftKey) store().redo(sessionKey); else store().undo(sessionKey);
         return;
       }
       if (!store().drafts[sessionKey]?.useReference) return;
-      if (event.ctrlKey && event.shiftKey && (event.code === "KeyI" || event.key.toLowerCase() === "i")) {
+      if (command && event.shiftKey && (event.code === "KeyI" || event.key.toLowerCase() === "i")) {
         event.preventDefault(); store().invertSelection(sessionKey); return;
       }
-      if (event.ctrlKey && (event.code === "KeyD" || event.key.toLowerCase() === "d")) {
+      if (command && (event.code === "KeyD" || event.key.toLowerCase() === "d")) {
         event.preventDefault(); store().clearSelection(sessionKey); return;
       }
       if (event.ctrlKey || event.metaKey || event.altKey) return;

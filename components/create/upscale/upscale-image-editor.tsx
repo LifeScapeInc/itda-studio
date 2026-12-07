@@ -403,7 +403,7 @@ function EditorSurface({ sessionKey, src, label, side, loaded, mask, editable, o
     onBlur={() => { drag.current = null; setDragging(false); }}
     onKeyUp={event => { if (event.code === "Space") { drag.current = null; setDragging(false); } }}
     onKeyDown={event => {
-      if (event.ctrlKey && (event.code === "KeyD" || event.key.toLowerCase() === "d")) { event.preventDefault(); event.stopPropagation(); setPending(null); onChange(null); }
+      if ((event.ctrlKey || event.metaKey) && (event.code === "KeyD" || event.key.toLowerCase() === "d")) { event.preventDefault(); event.stopPropagation(); setPending(null); onChange(null); }
       else if (event.code === "Space" || event.key === " ") { event.preventDefault(); const store = useUpscaleStore.getState(); if (!store.modifiers.space) store.setModifiers({ space: true }); }
       else if (event.key === "Escape") { event.stopPropagation(); setPending(null); }
       else if (event.key === "Enter" && gesture) { event.preventDefault(); const points = livePoints(gesture); if (points.length >= 3 || gesture.paths.length || gesture.phase === "rotate") commit({ ...gesture, points: points.slice(), mode: modeFor(event) }); }
