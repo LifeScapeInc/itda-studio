@@ -25,7 +25,7 @@ export const ResultContextMenuController = forwardRef<ResultContextMenuHandle, {
     if (!shot || shot.status !== "done" || !shot.imageUrl) return;
     const state = useCreateStore.getState();
     if (!state.selectedShotIds.includes(shot.id)) state.selectShot(shot.id);
-    else if (state.selectedShotId !== shot.id) useCreateStore.setState({ selectedShotId: shot.id, generationPanelTab: "evaluation" });
+    else if (state.selectedShotId !== shot.id) useCreateStore.setState({ selectedShotId: shot.id, generationPanelTab: state.generationPanelTab === "upscale" ? "upscale" : "evaluation" });
   });
   if (!context || shot?.status !== "done" || !shot.imageUrl) return null;
 
