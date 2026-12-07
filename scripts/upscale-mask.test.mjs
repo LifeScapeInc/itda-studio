@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { loadTs } from "./lib/load-ts.mjs";
+import { upscaleStoreDeps } from "./lib/upscale-store-deps.mjs";
 import { create } from "zustand";
 
 const masks = loadTs("system/create/upscale-mask.ts");
 const { combineMasks, selectColor, pointInImage, hasSelection, maskSize } = masks;
-const storeModule = loadTs("stores/useUpscaleStore.ts", { zustand: { create }, "@/system/create/upscale-mask": masks, "@/system/create/super-resolution": { requestSuperResolution: async () => new Blob() } });
+const storeModule = loadTs("stores/useUpscaleStore.ts", { ...upscaleStoreDeps(), zustand: { create }, "@/system/create/upscale-mask": masks, "@/system/create/super-resolution": { requestSuperResolution: async () => new Blob() } });
 const bitmap = pixels => ({ width: pixels.length, height: 1, pixels: new Uint8Array(pixels) });
 
 test("selection operations preserve unrelated regions and correctly intersect/subtract", () => {

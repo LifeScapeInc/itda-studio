@@ -167,7 +167,7 @@ function MaskPreview({ mask, label }: { mask: MaskBitmap | null; label: string }
   return <figure><figcaption>{label}</figcaption><canvas ref={ref} role="img" aria-label={`${label} 마스크 · ${maskHasSelection(mask) ? "영역 지정 완료" : "영역 미지정"}`} /></figure>;
 }
 
-export function UpscaleControls({ sessionKey, src, title, onRename }: { sessionKey: string; src: string; title: string; onRename: (title: string) => void }) {
+export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { sessionKey: string; shotId: string; src: string; title: string; onRename: (title: string) => void }) {
   const draft = useUpscaleStore(state => state.drafts[sessionKey] ?? EMPTY_UPSCALE_DRAFT);
   const result = useUpscaleStore(state => state.results[sessionKey]);
   const runSuperResolution = useUpscaleStore(state => state.runSuperResolution);
@@ -175,7 +175,7 @@ export function UpscaleControls({ sessionKey, src, title, onRename }: { sessionK
   const blocker = upscaleBlocker(draft);
   const mockMode = useAppSettingsStore(state => state.mockMode);
   // Without a reference the selected image goes to /sr; with one, image + reference + both masks go to /ref-sr.
-  const improve = () => { void runSuperResolution(sessionKey, src, mockMode); };
+  const improve = () => { void runSuperResolution(sessionKey, src, mockMode, shotId); };
   const options = useUpscaleStore(state => state.options);
   const setOptions = useUpscaleStore(state => state.setOptions);
   const ctrl = useUpscaleStore(state => state.modifiers.ctrl);

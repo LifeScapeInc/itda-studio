@@ -44,6 +44,12 @@ export type GenerationImageMetadata = {
         label: "accepted" | "rejected";
         decidedAt: string;
     };
+    /** Set on a super-resolution result added to history; points at the shot it enhanced. */
+    superResolution?: {
+        sourceShotId: string;
+        scale: number;
+        withReference: boolean;
+    };
 };
 export type LibraryGenerationShot = GenerationShot & {
     metadata: GenerationImageMetadata;

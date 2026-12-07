@@ -185,6 +185,22 @@ export const createLibrarySlice: CreateSlice<LibrarySlice> = (set, get) => ({
     set({ generationHistory, generationShots: get().generationShots.map(decide) });
     saveInBackground(generationHistory);
   },
+  addDerivedShot: (sourceShotId, shot) => {
+    const history = get().generationHistory.find(item => item.shots.some(image => image.id === sourceShotId));
+    if (!history) return false;
+    const insert = <T extends GenerationShot>(shots: T[]): T[] => {
+      const index = shots.findIndex(image => image.id === sourceShotId);
+      return index < 0 ? shots : [...shots.slice(0, index + 1), shot as unknown as T, ...shots.slice(index + 1)];
+    };
+    const generationHistory = get().generationHistory.map(item => (
+      item.id === history.id ? { ...item, shots: insert(item.shots) } : item
+    ));
+    // Mirror into the staging canvas only while that history is the one being shown.
+    const showing = get().activeHistoryId === history.id;
+    set({ generationHistory, ...(showing ? { generationShots: insert(get().generationShots) } : {}) });
+    saveInBackground(generationHistory);
+    return true;
+  },
   toggleBookmark: (shotId) => {
     set((state) => {
       const generationHistory = state.generationHistory.map((history) => ({

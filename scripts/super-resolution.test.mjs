@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { loadTs } from "./lib/load-ts.mjs";
+import { upscaleStoreDeps } from "./lib/upscale-store-deps.mjs";
 
 const require = createRequire(import.meta.url);
 const png = () => new Blob(["png"], { type: "image/png" });
@@ -38,7 +39,7 @@ test("store shows a running state, keeps only the latest result and revokes repl
   const revoked = [];
   let next = 0;
   let release;
-  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", {
+  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", { ...upscaleStoreDeps(),
     zustand: require("zustand"),
     "@/system/create/upscale-mask": { invertMask: () => null, maskHasSelection: () => false },
     "@/system/create/super-resolution": { SUPER_RESOLUTION_SCALE: 2, requestSuperResolution: () => new Promise(resolve => { release = () => resolve(png()); }) },
@@ -57,7 +58,7 @@ test("store shows a running state, keeps only the latest result and revokes repl
 test("mock SR bypasses the endpoint, closes back to the editor and can run again", async () => {
   let requests = 0;
   const revoked = [];
-  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", {
+  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", { ...upscaleStoreDeps(),
     zustand: require("zustand"),
     "@/system/create/upscale-mask": loadTs("system/create/upscale-mask.ts"),
     "@/system/create/super-resolution": { SUPER_RESOLUTION_SCALE: 2, requestSuperResolution: async () => { requests++; return png(); } },
@@ -78,7 +79,7 @@ test("mock SR bypasses the endpoint, closes back to the editor and can run again
 });
 
 test("reference mock SR requires both masks and preserves the editor draft on close", async () => {
-  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", {
+  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", { ...upscaleStoreDeps(),
     zustand: require("zustand"),
     "@/system/create/upscale-mask": loadTs("system/create/upscale-mask.ts"),
     "@/system/create/super-resolution": { SUPER_RESOLUTION_SCALE: 2, requestSuperResolution: async () => { throw new Error("mock must not call SR"); } },
@@ -152,7 +153,7 @@ test("ref-sr sends four files and renders each mask at its own image's full reso
 test("store routes a reference draft to ref-sr with its reference and masks", async () => {
   const seen = [];
   const mask = { width: 2, height: 2, pixels: new Uint8Array([255, 0, 0, 0]) };
-  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", {
+  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", { ...upscaleStoreDeps(),
     zustand: require("zustand"),
     "@/system/create/upscale-mask": { invertMask: () => null, maskHasSelection: value => Boolean(value) },
     "@/system/create/super-resolution": {
@@ -205,7 +206,7 @@ test("ref-sr prefers the full-size original reference and sizes its mask to it",
 
 test("cancelling a running SR aborts the request and leaves no result; eviction aborts too", async () => {
   const signals = [];
-  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", {
+  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", { ...upscaleStoreDeps(),
     zustand: require("zustand"),
     "@/system/create/upscale-mask": { invertMask: () => null, maskHasSelection: () => false },
     "@/system/create/super-resolution": {
@@ -233,7 +234,7 @@ test("cancelling a running SR aborts the request and leaves no result; eviction 
 });
 
 test("a closed result can be opened again", async () => {
-  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", {
+  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", { ...upscaleStoreDeps(),
     zustand: require("zustand"),
     "@/system/create/upscale-mask": loadTs("system/create/upscale-mask.ts"),
     "@/system/create/super-resolution": { SUPER_RESOLUTION_SCALE: 2, requestSuperResolution: async () => png() },
@@ -246,7 +247,7 @@ test("a closed result can be opened again", async () => {
 });
 
 test("reference mode explains what is missing before SR can run", () => {
-  const { upscaleBlocker } = loadTs("stores/useUpscaleStore.ts", {
+  const { upscaleBlocker } = loadTs("stores/useUpscaleStore.ts", { ...upscaleStoreDeps(),
     zustand: require("zustand"),
     "@/system/create/upscale-mask": loadTs("system/create/upscale-mask.ts"),
     "@/system/create/super-resolution": { SUPER_RESOLUTION_SCALE: 2 },
@@ -269,4 +270,61 @@ test("timeouts and cancels surface as Korean messages", () => {
   assert.match(superResolutionErrorMessage(new DOMException("aborted", "AbortError")), /취소/);
   assert.equal(superResolutionErrorMessage(new Error("GPU 서버 오류")), "GPU 서버 오류");
   assert.equal(superResolutionErrorMessage("x"), "해상도를 개선하지 못했습니다.");
+});
+
+test("an SR history entry is named {original}_x{scale} and drops scores and review decisions", () => {
+  const { superResolutionShot } = loadTs("system/create/super-resolution-shot.ts");
+  const source = {
+    id: "run-a", label: "식탁 컷 1", ratio: "4:5", resolution: "1024×1280", status: "done", imageUrl: "/api/assets/source", bookmarked: true,
+    fidelity: { status: "scored", score: 90, modelVersion: "v" },
+    metadata: { finalPrompt: "p", variationType: "일괄", inputImages: [{ kind: "product", label: "p", imageUrl: "/api/assets/product" }], reviewDecision: { label: "accepted", decidedAt: "x" } },
+  };
+  const shot = superResolutionShot({ id: "run-a-sr-1", source, imageUrl: "/api/assets/sr", scale: 2, width: 2048, height: 2560, withReference: true, createdAt: "2026-12-07T00:00:00Z" });
+  assert.equal(shot.label, "식탁 컷 1_x2");
+  assert.equal(shot.imageUrl, "/api/assets/sr");
+  assert.equal(shot.resolution, "2048×2560");
+  assert.equal(shot.bookmarked, false);
+  assert.equal(shot.fidelity, undefined);
+  assert.equal(shot.metadata.reviewDecision, undefined);
+  assert.equal(shot.metadata.inputImages[0].imageUrl, "/api/assets/product");
+  assert.deepEqual({ ...shot.metadata.superResolution }, { sourceShotId: "run-a", scale: 2, withReference: true });
+});
+
+test("a shown SR result is uploaded and inserted right after its source shot", async () => {
+  const added = [];
+  const uploads = [];
+  const source = { id: "run-a", label: "컷", ratio: "1:1", resolution: "1024×1024", status: "done", imageUrl: "/api/assets/source", bookmarked: false, metadata: { finalPrompt: "p" } };
+  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", { ...upscaleStoreDeps({
+    "@/system/cloud/client": { uploadFile: async (_blob, name) => { uploads.push(name); return "/api/assets/sr"; } },
+    "@/stores/useCreateStore": { useCreateStore: { getState: () => ({ generationHistory: [{ id: "h", shots: [source] }], addDerivedShot: (id, shot) => { added.push([id, shot]); return true; } }) } },
+  }),
+    zustand: require("zustand"),
+    "@/system/create/upscale-mask": { invertMask: () => null, maskHasSelection: () => false },
+    "@/system/create/super-resolution": { SUPER_RESOLUTION_SCALE: 2, superResolutionErrorMessage: e => e.message, requestSuperResolution: async () => png() },
+  }, { URL: { createObjectURL: () => "blob:result", revokeObjectURL() {} }, createImageBitmap: async () => ({ width: 2048, height: 2048, close() {} }), AbortController });
+  await store.getState().runSuperResolution("session", "/api/assets/source", false, "run-a");
+  assert.deepEqual(uploads, ["컷_x2.png"]);
+  assert.equal(added.length, 1);
+  assert.equal(added[0][0], "run-a");
+  assert.equal(added[0][1].label, "컷_x2");
+  assert.equal(added[0][1].imageUrl, "/api/assets/sr");
+  assert.equal(added[0][1].resolution, "2048×2048");
+});
+
+test("addDerivedShot inserts after the source in its history and mirrors the visible staging list", async () => {
+  const saves = [];
+  const { useCreateStore: store } = await import("./lib/load-create-store.mjs").then(({ loadCreateStore }) => loadCreateStore({
+    zustand: require("zustand"),
+    "@/system/create/generation-library": { saveGenerationHistory: async history => { saves.push(history); } },
+    "@/system/create/generation-batch": { newMake: () => ({ id: "initial", kind: "make", quantity: 1 }), cloneBatch: value => value },
+  }));
+  const shot = id => ({ id, label: id, status: "done", imageUrl: `/api/assets/${id}`, metadata: {} });
+  const history = { id: "h", shots: [shot("a"), shot("b")] };
+  store.setState({ generationHistory: [history, { id: "other", shots: [shot("z")] }], activeHistoryId: "h", generationShots: history.shots });
+  assert.equal(store.getState().addDerivedShot("a", shot("a_x2")), true);
+  assert.equal(store.getState().generationHistory[0].shots.map(s => s.id).join(","), "a,a_x2,b");
+  assert.equal(store.getState().generationShots.map(s => s.id).join(","), "a,a_x2,b");
+  assert.equal(store.getState().generationHistory[1].shots.map(s => s.id).join(","), "z");
+  assert.equal(saves.length, 1);
+  assert.equal(store.getState().addDerivedShot("missing", shot("x")), false);
 });
