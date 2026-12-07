@@ -112,6 +112,17 @@ export function canPrepareUpscale(draft: UpscaleDraft) {
   return !draft.useReference || Boolean(draft.reference && maskHasSelection(draft.targetMask) && maskHasSelection(draft.referenceMask));
 }
 
+/** Why the run button is disabled in reference mode, or null when the draft is ready. */
+export function upscaleBlocker(draft: UpscaleDraft): string | null {
+  if (!draft.useReference) return null;
+  if (!draft.reference) return "참고 이미지를 올려 주세요.";
+  const target = maskHasSelection(draft.targetMask), reference = maskHasSelection(draft.referenceMask);
+  if (!target && !reference) return "대상 이미지와 참고 이미지에 각각 영역을 지정해 주세요.";
+  if (!target) return "대상 이미지에서 개선할 영역을 지정해 주세요.";
+  if (!reference) return "참고 이미지에서 참고할 영역을 지정해 주세요.";
+  return null;
+}
+
 type UpscaleStore = {
   /** Most recently used session keys, newest last. */
   sessions: string[];

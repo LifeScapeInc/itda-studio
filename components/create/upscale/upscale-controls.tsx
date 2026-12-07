@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
 import { PrimaryIconButton } from "@/components/ui/primary-icon-button";
 import { EditableTitle } from "@/components/ui/editable-title";
-import { canPrepareUpscale, EMPTY_UPSCALE_DRAFT, useUpscaleStore } from "@/stores/useUpscaleStore";
+import { EMPTY_UPSCALE_DRAFT, upscaleBlocker, useUpscaleStore } from "@/stores/useUpscaleStore";
 import { maskHasSelection, SELECTION_TOOLS, selectionMode, type MaskBitmap } from "@/system/create/upscale-mask";
 import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
 
@@ -172,6 +172,7 @@ export function UpscaleControls({ sessionKey, src, title, onRename }: { sessionK
   const result = useUpscaleStore(state => state.results[sessionKey]);
   const runSuperResolution = useUpscaleStore(state => state.runSuperResolution);
   const running = result?.status === "running";
+  const blocker = upscaleBlocker(draft);
   const mockMode = useAppSettingsStore(state => state.mockMode);
   // Without a reference the selected image goes to /sr; with one, image + reference + both masks go to /ref-sr.
   const improve = () => { void runSuperResolution(sessionKey, src, mockMode); };
@@ -259,11 +260,12 @@ export function UpscaleControls({ sessionKey, src, title, onRename }: { sessionK
     </>}
     <Footer>
       {result?.status === "error" ? <ResultMessage role="alert">{result.message}</ResultMessage> : null}
-      {result?.status === "done" && result.open ? <ResultMessage role="status">{mockMode ? "목업 해상도 개선 결과를 표시하고 있습니다.": ''}</ResultMessage> : null}
+      {result?.status === "done" && result.open && mockMode ? <ResultMessage role="status">목업 해상도 개선 결과를 표시하고 있습니다.</ResultMessage> : null}
+      {!running && blocker ? <ResultMessage role="status">{blocker}</ResultMessage> : null}
       {result?.status === "done" && !result.open ? <SecondaryAction type="button" onClick={() => useUpscaleStore.getState().openResult(sessionKey)}>마지막 개선 결과 보기</SecondaryAction> : null}
       {running ? <SecondaryAction type="button" onClick={() => useUpscaleStore.getState().cancelSuperResolution(sessionKey)}>해상도 개선 취소</SecondaryAction> : null}
       {/* Same primary button as 생성하기 / 다시 생성 / 재평가, including its hover and disabled states. */}
-      <PrimaryIconButton type="button" fullWidth height={42} labelClassName="type-xsmall-body" aria-busy={running} disabled={uploading || running || !canPrepareUpscale(draft)} onClick={improve}>
+      <PrimaryIconButton type="button" fullWidth height={42} labelClassName="type-xsmall-body" aria-busy={running} disabled={uploading || running || Boolean(blocker)} onClick={improve}>
         {running ? "해상도 개선 중..." : "해상도 개선"}
       </PrimaryIconButton>
     </Footer>

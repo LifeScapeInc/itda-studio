@@ -245,6 +245,22 @@ test("a closed result can be opened again", async () => {
   assert.equal(store.getState().results.shot.open, true);
 });
 
+test("reference mode explains what is missing before SR can run", () => {
+  const { upscaleBlocker } = loadTs("stores/useUpscaleStore.ts", {
+    zustand: require("zustand"),
+    "@/system/create/upscale-mask": loadTs("system/create/upscale-mask.ts"),
+    "@/system/create/super-resolution": { SUPER_RESOLUTION_SCALE: 2 },
+  });
+  const mask = { width: 1, height: 1, pixels: new Uint8Array([255]) };
+  const reference = { id: "r", src: "/r", name: "r.png" };
+  assert.equal(upscaleBlocker({ useReference: false, reference: null, targetMask: null, referenceMask: null }), null);
+  assert.match(upscaleBlocker({ useReference: true, reference: null, targetMask: null, referenceMask: null }), /참고 이미지를 올려/);
+  assert.match(upscaleBlocker({ useReference: true, reference, targetMask: null, referenceMask: null }), /각각 영역/);
+  assert.match(upscaleBlocker({ useReference: true, reference, targetMask: mask, referenceMask: null }), /참고 이미지에서/);
+  assert.match(upscaleBlocker({ useReference: true, reference, targetMask: null, referenceMask: mask }), /대상 이미지에서/);
+  assert.equal(upscaleBlocker({ useReference: true, reference, targetMask: mask, referenceMask: mask }), null);
+});
+
 test("timeouts and cancels surface as Korean messages", () => {
   const { superResolutionErrorMessage } = loadTs("system/create/super-resolution.ts", {
     "./gpu-client": { gpuFetch: async () => new Response(), gpuError: async () => new Error("gpu") },
