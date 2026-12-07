@@ -202,3 +202,42 @@ test("ref-sr prefers the full-size original reference and sizes its mask to it",
   assert.equal(await calls[1].get("ref_image").text(), "editor-copy");
   assert.deepEqual(drawn, ["1024x1024", "2048x1365"]);
 });
+
+test("cancelling a running SR aborts the request and leaves no result; eviction aborts too", async () => {
+  const signals = [];
+  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", {
+    zustand: require("zustand"),
+    "@/system/create/upscale-mask": { invertMask: () => null, maskHasSelection: () => false },
+    "@/system/create/super-resolution": {
+      SUPER_RESOLUTION_SCALE: 2,
+      superResolutionErrorMessage: error => error.message,
+      requestSuperResolution: (_url, signal) => new Promise((_resolve, reject) => {
+        signals.push(signal);
+        signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      }),
+    },
+  }, { URL: { createObjectURL: () => "blob:x", revokeObjectURL() {} } });
+  const run = store.getState().runSuperResolution("shot", "/a");
+  assert.equal(store.getState().results.shot.status, "running");
+  store.getState().cancelSuperResolution("shot");
+  await run;
+  assert.equal(signals[0].aborted, true);
+  assert.equal(store.getState().results.shot, undefined);
+
+  ["a", "b", "c"].forEach(key => store.getState().touchSession(key));
+  const evicted = store.getState().runSuperResolution("a", "/a");
+  store.getState().touchSession("d");
+  await evicted;
+  assert.equal(signals[1].aborted, true);
+  assert.equal(store.getState().results.a, undefined);
+});
+
+test("timeouts and cancels surface as Korean messages", () => {
+  const { superResolutionErrorMessage } = loadTs("system/create/super-resolution.ts", {
+    "./gpu-client": { gpuFetch: async () => new Response(), gpuError: async () => new Error("gpu") },
+  });
+  assert.match(superResolutionErrorMessage(new DOMException("signal timed out", "TimeoutError")), /오래 걸려/);
+  assert.match(superResolutionErrorMessage(new DOMException("aborted", "AbortError")), /취소/);
+  assert.equal(superResolutionErrorMessage(new Error("GPU 서버 오류")), "GPU 서버 오류");
+  assert.equal(superResolutionErrorMessage("x"), "해상도를 개선하지 못했습니다.");
+});

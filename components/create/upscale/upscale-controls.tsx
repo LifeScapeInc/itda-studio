@@ -93,6 +93,12 @@ const Masks = styled.div`display: grid; grid-template-columns: minmax(0, 1fr) mi
 const ErrorMessage = styled.p`margin: 0; font-size: 12px; color: var(--color-label-studio-comment);`;
 const Footer = styled.div`display: flex; flex-direction: column; gap: 8px; padding: 16px; margin-top: auto;`;
 const ResultMessage = styled.p`margin: 0; font-size: 12px; line-height: 1.5; color: var(--color-label-studio-comment); overflow-wrap: anywhere;`;
+const SecondaryAction = styled.button`
+  height: 32px; padding: 0 12px; border: 1px solid var(--color-border); border-radius: var(--radius-panel);
+  background: var(--color-surface); color: var(--color-main-primary); font-size: 12px; cursor: pointer;
+  &:hover { background: var(--color-main-neutral-light); }
+  &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: 2px; }
+`;
 const tools = SELECTION_TOOLS;
 const modes = [
   { value: "new", label: "신규", icon: "new" }, { value: "add", label: "추가", icon: "add" },
@@ -254,6 +260,7 @@ export function UpscaleControls({ sessionKey, src, title, onRename }: { sessionK
     <Footer>
       {result?.status === "error" ? <ResultMessage role="alert">{result.message}</ResultMessage> : null}
       {result?.status === "done" && result.open ? <ResultMessage role="status">{mockMode ? "목업 해상도 개선 결과를 표시하고 있습니다.": ''}</ResultMessage> : null}
+      {running ? <SecondaryAction type="button" onClick={() => useUpscaleStore.getState().cancelSuperResolution(sessionKey)}>해상도 개선 취소</SecondaryAction> : null}
       {/* Same primary button as 생성하기 / 다시 생성 / 재평가, including its hover and disabled states. */}
       <PrimaryIconButton type="button" fullWidth height={42} labelClassName="type-xsmall-body" aria-busy={running} disabled={uploading || running || !canPrepareUpscale(draft)} onClick={improve}>
         {running ? "해상도 개선 중..." : "해상도 개선"}

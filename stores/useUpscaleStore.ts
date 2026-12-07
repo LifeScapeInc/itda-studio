@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import type { CreateStore } from "@/stores/create/create-store-types";
 import { invertMask, maskHasSelection, type MaskBitmap, type SelectionMode, type SelectionTool } from "@/system/create/upscale-mask";
-import { requestReferenceSuperResolution, requestSuperResolution, SUPER_RESOLUTION_SCALE } from "@/system/create/super-resolution";
+import { requestReferenceSuperResolution, requestSuperResolution, SUPER_RESOLUTION_SCALE, superResolutionErrorMessage } from "@/system/create/super-resolution";
 
 /** The latest run; src is either a store-owned object URL or the static mock asset. */
 export type UpscaleResult =
@@ -137,10 +137,20 @@ type UpscaleStore = {
   results: Record<string, UpscaleResult>;
   /** Runs existing SR, or displays the mock asset without an endpoint call. */
   runSuperResolution: (key: string, imageUrl: string, mockMode?: boolean) => Promise<void>;
+  /** Aborts the request in flight for this session and clears its running state. */
+  cancelSuperResolution: (key: string) => void;
   closeResult: (key: string) => void;
 };
 
 let resultRun = 0;
+/** In-flight SR requests by session key, so a cancel or an evicted session stops the upload and GPU wait. */
+const controllers = new Map<string, AbortController>();
+function abortRun(key: string) {
+  const controller = controllers.get(key);
+  if (!controller) return;
+  controllers.delete(key);
+  controller.abort();
+}
 
 export function getInvertTarget(state: Pick<UpscaleStore, "drafts" | "imageSizes" | "activeSide">, key: string) {
   const draft = state.drafts[key];
@@ -160,6 +170,7 @@ export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
     if (state.sessions.at(-1) === key) return state;
     const sessions = [...state.sessions.filter(item => item !== key), key];
     const evicted = sessions.splice(0, Math.max(0, sessions.length - SESSION_LIMIT));
+    evicted.forEach(abortRun);
     return {
       sessions,
       drafts: withoutKeys(state.drafts, evicted),
@@ -232,6 +243,11 @@ export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
     const result = state.results[key];
     return result?.status === "done" ? { results: { ...state.results, [key]: { ...result, open: false } } } : state;
   }),
+  cancelSuperResolution: key => {
+    if (get().results[key]?.status !== "running") return;
+    abortRun(key);
+    set(state => ({ results: withoutKeys(state.results, [key]) }));
+  },
   runSuperResolution: async (key, imageUrl, mockMode = false) => {
     if (get().results[key]?.status === "running") return;
     // Snapshot the draft at the click: later edits do not change the request in flight.
@@ -243,6 +259,8 @@ export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
       return;
     }
     set(state => ({ results: { ...state.results, [key]: { status: "running", run } } }));
+    const controller = new AbortController();
+    controllers.set(key, controller);
     let result: UpscaleResult;
     try {
       // With a reference, all four inputs go to ref-sr; canPrepareUpscale guarantees the reference and both masks.
@@ -253,12 +271,15 @@ export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
           referenceFile: draft.reference.original,
           targetMask: draft.targetMask,
           referenceMask: draft.referenceMask,
-        })
-        : await requestSuperResolution(imageUrl);
+        }, controller.signal)
+        : await requestSuperResolution(imageUrl, controller.signal);
       result = { status: "done", run, src: URL.createObjectURL(blob), open: true, scale: SUPER_RESOLUTION_SCALE };
     } catch (error) {
-      result = { status: "error", run, message: error instanceof Error ? error.message : "해상도를 개선하지 못했습니다." };
+      result = { status: "error", run, message: superResolutionErrorMessage(error) };
+    } finally {
+      if (controllers.get(key) === controller) controllers.delete(key);
     }
+    // Cancelled by the user or by session eviction: the running entry is already gone, so nothing is shown.
     // Drop a result whose session was evicted or replaced by a newer run meanwhile.
     if (get().results[key]?.run !== run) {
       if (result.status === "done") URL.revokeObjectURL(result.src);

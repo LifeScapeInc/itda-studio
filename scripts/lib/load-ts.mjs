@@ -9,7 +9,7 @@ export function loadTs(file, imports = {}, globals = {}) {
   });
   const compiled = { exports: {} };
   vm.runInNewContext(`(function(require,module,exports){${outputText}\n})`, {
-    Buffer, Headers, Request, Response, Blob, File, FormData, AbortSignal, ReadableStream, URL, setTimeout,
+    Buffer, Headers, Request, Response, Blob, File, FormData, AbortController, AbortSignal, DOMException, ReadableStream, URL, setTimeout,
     process: { env: {} }, ...globals,
   })(name => { assert.ok(name in imports, `${file}: ${name}`); return imports[name]; }, compiled, compiled.exports);
   return compiled.exports;

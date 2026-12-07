@@ -68,13 +68,31 @@ export async function maskToPng(mask: MaskBitmap, width: number, height: number)
   return blob;
 }
 
-async function postSuperResolution(path: string, form: FormData, signal?: AbortSignal): Promise<Blob> {
+/**
+ * One deadline for the whole request (input fetch, mask encoding and GPU wait), combined with the caller's
+ * cancel signal. Without AbortSignal.any the caller's signal wins so a cancel still works.
+ */
+function requestSignal(signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(SUPER_RESOLUTION_TIMEOUT_MS);
+  if (!signal) return timeout;
+  return typeof AbortSignal.any === "function" ? AbortSignal.any([signal, timeout]) : signal;
+}
+
+/** Turns an abort into a Korean message; a user cancel is reported as `AbortError` so callers can stay silent. */
+export function superResolutionErrorMessage(error: unknown): string {
+  // Duck-typed: DOMException is not an Error subclass in every runtime.
+  if (typeof error === "object" && error !== null && "name" in error && "message" in error) {
+    const { name, message } = error as { name: unknown; message: unknown };
+    if (name === "TimeoutError") return "해상도 개선이 너무 오래 걸려 중단했습니다. 잠시 후 다시 시도해 주세요.";
+    if (name === "AbortError") return "해상도 개선을 취소했습니다.";
+    if (typeof message === "string" && message) return message;
+  }
+  return "해상도를 개선하지 못했습니다.";
+}
+
+async function postSuperResolution(path: string, form: FormData, signal: AbortSignal): Promise<Blob> {
   form.set("scale", String(SUPER_RESOLUTION_SCALE));
-  const response = await gpuFetch(path, {
-    method: "POST",
-    body: form,
-    signal: signal ?? AbortSignal.timeout(SUPER_RESOLUTION_TIMEOUT_MS),
-  });
+  const response = await gpuFetch(path, { method: "POST", body: form, signal });
   if (!response.ok) {
     if (response.status === 503) throw new Error("해상도 개선 대기열이 가득 찼습니다. 잠시 후 다시 시도해 주세요.");
     throw await gpuError(response);
@@ -90,7 +108,8 @@ async function postSuperResolution(path: string, form: FormData, signal?: AbortS
  * Super-resolves one image without a reference (`POST /api/v1/adarefsr/sr`).
  * The browser sends the image straight to the GPU server; the PNG result is returned as a Blob.
  */
-export async function requestSuperResolution(imageUrl: string, signal?: AbortSignal): Promise<Blob> {
+export async function requestSuperResolution(imageUrl: string, cancel?: AbortSignal): Promise<Blob> {
+  const signal = requestSignal(cancel);
   const form = new FormData();
   form.set("lq_image", await imageBlob(imageUrl, signal), "input");
   return postSuperResolution("/api/v1/adarefsr/sr", form, signal);
@@ -124,17 +143,20 @@ async function referenceBlob(referenceUrl: string, referenceFile: Blob | undefin
  */
 export async function requestReferenceSuperResolution(
   { targetUrl, referenceUrl, referenceFile, targetMask, referenceMask }: ReferenceSuperResolutionInput,
-  signal?: AbortSignal,
+  cancel?: AbortSignal,
 ): Promise<Blob> {
+  const signal = requestSignal(cancel);
   const [target, reference] = await Promise.all([
     imageBlob(targetUrl, signal),
     referenceBlob(referenceUrl, referenceFile, signal),
   ]);
   const [targetSize, referenceSize] = await Promise.all([imageSize(target), imageSize(reference)]);
+  signal.throwIfAborted();
   const [lqMask, refMask] = await Promise.all([
     maskToPng(targetMask, targetSize.width, targetSize.height),
     maskToPng(referenceMask, referenceSize.width, referenceSize.height),
   ]);
+  signal.throwIfAborted();
   const form = new FormData();
   form.set("lq_image", target, "input");
   form.set("ref_image", reference, "reference");
