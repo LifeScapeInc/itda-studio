@@ -4,10 +4,10 @@ import { useEffect, useRef, useState, type ComponentProps, type CSSProperties } 
 import styled from "styled-components";
 import { X } from "lucide-react";
 import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
+import { PrimaryIconButton } from "@/components/ui/primary-icon-button";
 import { EditableTitle } from "@/components/ui/editable-title";
 import { canPrepareUpscale, EMPTY_UPSCALE_DRAFT, useUpscaleStore } from "@/stores/useUpscaleStore";
 import { maskHasSelection, SELECTION_TOOLS, selectionMode, type MaskBitmap } from "@/system/create/upscale-mask";
-import { SUPER_RESOLUTION_SCALE } from "@/system/create/super-resolution";
 import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
 
 export const UpscaleIcon = styled.span<{ $name: string }>`
@@ -93,10 +93,6 @@ const Masks = styled.div`display: grid; grid-template-columns: minmax(0, 1fr) mi
 const ErrorMessage = styled.p`margin: 0; font-size: 12px; color: var(--color-label-studio-comment);`;
 const Footer = styled.div`display: flex; flex-direction: column; gap: 8px; padding: 16px; margin-top: auto;`;
 const ResultMessage = styled.p`margin: 0; font-size: 12px; line-height: 1.5; color: var(--color-label-studio-comment); overflow-wrap: anywhere;`;
-const Action = styled.button`
-  width: 100%; height: 42px; border: 0; border-radius: 4px; background: var(--color-main-primary); color: var(--color-surface); font-size: 14px; font-weight: 500;
-  &:disabled { background: var(--color-main-neutral); color: var(--color-label-studio-comment); }
-`;
 const tools = SELECTION_TOOLS;
 const modes = [
   { value: "new", label: "신규", icon: "new" }, { value: "add", label: "추가", icon: "add" },
@@ -258,9 +254,10 @@ export function UpscaleControls({ sessionKey, src, title, onRename }: { sessionK
     <Footer>
       {result?.status === "error" ? <ResultMessage role="alert">{result.message}</ResultMessage> : null}
       {result?.status === "done" && result.open ? <ResultMessage role="status">{mockMode ? "목업 해상도 개선 결과를 표시하고 있습니다.": ''}</ResultMessage> : null}
-      <Action type="button" aria-busy={running} disabled={uploading || running || !canPrepareUpscale(draft)} onClick={improve}>
-        {running ? "해상도 개선 중…" : "해상도 개선"}
-      </Action>
+      {/* Same primary button as 생성하기 / 다시 생성 / 재평가, including its hover and disabled states. */}
+      <PrimaryIconButton type="button" fullWidth height={42} labelClassName="type-xsmall-body" aria-busy={running} disabled={uploading || running || !canPrepareUpscale(draft)} onClick={improve}>
+        {running ? "해상도 개선 중..." : "해상도 개선"}
+      </PrimaryIconButton>
     </Footer>
   </Body>;
 }
