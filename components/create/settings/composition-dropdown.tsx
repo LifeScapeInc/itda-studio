@@ -10,8 +10,8 @@ import { COMPOSITION_OPTIONS, type GenerationComposition } from "@/system/create
 const VALUES = COMPOSITION_OPTIONS.map(option => option.id);
 const PREVIEWS: Record<GenerationComposition, { description: string; image: string }> = {
   standard: { description: "눈높이 정면에서 제품 전체를 균형 있게 담습니다.", image: "pers_1.webp" },
-  three_quarter: { description: "앞면과 옆면을 함께 담아 입체감을 표현합니다.", image: "pers_2.png" },
-  side: { description: "제품의 옆모습과 깊이를 중심으로 담습니다.", image: "pers_3.png" },
+  three_quarter: { description: "앞면과 옆면을 함께 담아 입체감을 표현합니다.", image: "pers_2.webp" },
+  side: { description: "제품의 옆모습과 깊이를 중심으로 담습니다.", image: "pers_3.webp" },
   detail: { description: "소재와 마감의 특징이 보이도록 가까이 담습니다.", image: "pers_4.webp" },
   environmental: { description: "주변 공간과 함께 제품의 크기와 배치를 보여줍니다.", image: "pers_5.webp" },
   reverse: { description: "공간 반대편에서 제품을 바라보며 촬영합니다.", image: "pers_6.webp" },
