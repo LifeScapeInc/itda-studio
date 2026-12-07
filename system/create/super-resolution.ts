@@ -152,10 +152,9 @@ export async function requestReferenceSuperResolution(
   ]);
   const [targetSize, referenceSize] = await Promise.all([imageSize(target), imageSize(reference)]);
   signal.throwIfAborted();
-  const [lqMask, refMask] = await Promise.all([
-    maskToPng(targetMask, targetSize.width, targetSize.height),
-    maskToPng(referenceMask, referenceSize.width, referenceSize.height),
-  ]);
+  // Sequential: each full-size mask canvas (up to the original reference's size) is released before the next.
+  const lqMask = await maskToPng(targetMask, targetSize.width, targetSize.height);
+  const refMask = await maskToPng(referenceMask, referenceSize.width, referenceSize.height);
   signal.throwIfAborted();
   const form = new FormData();
   form.set("lq_image", target, "input");
