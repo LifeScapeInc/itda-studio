@@ -22,7 +22,7 @@ export type GenerationRunResult = {
   failed: number;
 };
 
-export type GenerationPanelTab = "settings" | "evaluation";
+export type GenerationPanelTab = "settings" | "evaluation" | "upscale";
 
 export type SelectionModifiers = {
   shiftKey?: boolean;

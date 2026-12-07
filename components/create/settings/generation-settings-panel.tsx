@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { getGenerationBrand } from "@/system/create/generation-brand";
 import { getOverallScore } from "@/system/create/overall-score";
 import styled from "styled-components";
@@ -16,6 +17,8 @@ import { GenerationAction, RegenerationAction } from "./generation-action";
 import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
 import { EditableTitle } from "@/components/ui/editable-title";
 import { PromptPreview } from "./prompt-preview";
+import { UpscaleControls } from "../upscale/upscale-controls";
+import { upscaleSelection } from "@/stores/useUpscaleStore";
 
 const Panel = styled.aside`position: relative; display: flex; min-width: 0; min-height: 0; flex-direction: column; border: 1px solid var(--color-border); border-radius: var(--radius-panel); background: var(--color-surface);`;
 const Scroll = styled.div`display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 16px 16px 16px; overflow: hidden;`;
@@ -56,6 +59,7 @@ const EVALUATION_ITEMS = [
 export const GenerationSettingsPanel = memo(function GenerationSettingsPanel() {
   const tab = useCreateStore(s => s.generationPanelTab);
   const setTab = useCreateStore(s => s.setGenerationPanelTab);
+  const upscale = useCreateStore(useShallow(upscaleSelection));
   const [expertOpen, setExpertOpen] = useState(true);
   const width = useWorkspaceLayoutStore(s => s.settingsPanelWidth);
   const resize = useWorkspaceLayoutStore(s => s.resizeSettingsPanel);
@@ -94,8 +98,9 @@ export const GenerationSettingsPanel = memo(function GenerationSettingsPanel() {
     <PanelTabs role="tablist" aria-label="측면 패널" onKeyDown={handleTabKeys}>
       <PanelTab role="tab" id="generation-settings-tab" aria-controls="generation-settings-content" aria-selected={tab === "settings"} $active={tab === "settings"} onClick={() => setTab("settings")}>생성 설정</PanelTab>
       <PanelTab role="tab" id="evaluation-tab" aria-controls="evaluation-content" aria-selected={tab === "evaluation"} $active={tab === "evaluation"} onClick={() => setTab("evaluation")}>평가</PanelTab>
+      <PanelTab role="tab" id="upscale-tab" aria-controls="upscale-content" aria-selected={tab === "upscale"} $active={tab === "upscale"} onClick={() => setTab("upscale")}>해상도 개선</PanelTab>
     </PanelTabs>
-    {tab === "settings" ? <><Scroll role="tabpanel" id="generation-settings-content" aria-labelledby="generation-settings-tab">
+    {tab === "upscale" ? upscale ? <UpscaleControls key={upscale.key} sessionKey={upscale.key} src={upscale.shot.imageUrl!} title={upscale.shot.label} onRename={title => renameShot(upscale.shot.id, title)} /> : <Empty role="tabpanel" id="upscale-content" aria-labelledby="upscale-tab">선택된 생성물이 없습니다</Empty> : tab === "settings" ? <><Scroll role="tabpanel" id="generation-settings-content" aria-labelledby="generation-settings-tab">
       <Preview><SettingsTitle><EditableTitle key={activeHistory?.id ?? "draft"} label="생성 제목" value={activeHistory?.title ?? draftTitle} onSave={title => activeHistory ? renameHistory(activeHistory.id, title) : renameDraft(title)} /></SettingsTitle><PromptPreview /></Preview>
       <SettingsSection><BatchGenerationList /></SettingsSection>
       <Divider />

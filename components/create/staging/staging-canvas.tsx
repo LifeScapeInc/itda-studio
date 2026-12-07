@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
 import { useCreateStore } from "@/stores/useCreateStore";
@@ -17,6 +17,11 @@ import { GeneratedImageViewer } from "./generated/generated-image-viewer";
 import { GeneratedProgressGrid } from "./generated/generated-progress-grid";
 import { StagingAreaResizeHandle } from "./staging-area-resize-handle";
 import { StagingEmptyState } from "./staging-empty-state";
+import { Undo2, Redo2, Contrast, SquareDashed, X, Download } from "lucide-react";
+import { downloadSuperResolutionImage } from "@/system/create/download-images";
+import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
+import { EMPTY_UPSCALE_HISTORY, getInvertTarget, upscaleSelection, useUpscaleStore } from "@/stores/useUpscaleStore";
+import { UpscaleStage } from "../upscale/upscale-stage";
 
 const Canvas = styled.section`
   display: flex;
@@ -33,7 +38,7 @@ const Header = styled.header`
   flex: 0 0 40px;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-sm);
+  gap: var(--space-2xs);
   padding: 0 6px;
   border-bottom: 0;
   background: var(--color-surface);
@@ -82,6 +87,18 @@ export const StagingCanvas = memo(function StagingCanvas({
 }) {
   const state = useCreateStore();
   const mockMode = useAppSettingsStore(s => s.mockMode);
+  const { selectedShotIds, selectedShotId, generationShots, workspaceProjectId, activeHistoryId } = state;
+  // StagingCanvas subscribes to the whole create store; only recompute the session key when its inputs change.
+  const upscale = useMemo(
+    () => upscaleSelection({ selectedShotIds, selectedShotId, generationShots, workspaceProjectId, activeHistoryId }),
+    [selectedShotIds, selectedShotId, generationShots, workspaceProjectId, activeHistoryId],
+  );
+  const upscaleActive = state.generationPanelTab === "upscale" && Boolean(upscale);
+  const upscaleResult = useUpscaleStore(s => s.results[upscale?.key ?? ""]);
+  const resultActive = upscaleActive && upscaleResult?.status === "done" && upscaleResult.open;
+  const upscaleHistory = useUpscaleStore(s => s.histories[upscale?.key ?? ""] ?? EMPTY_UPSCALE_HISTORY);
+  const upscaleEditing = useUpscaleStore(s => s.drafts[upscale?.key ?? ""]?.useReference ?? false);
+  const canInvert = useUpscaleStore(s => Boolean(getInvertTarget(s, upscale?.key ?? "")));
   const hydrateLibrary = state.hydrateLibrary;
   const splitStageRef = useRef<HTMLDivElement>(null);
   const [historyHeight, setHistoryHeight] = useState(HISTORY_DEFAULT_HEIGHT);
@@ -143,10 +160,19 @@ export const StagingCanvas = memo(function StagingCanvas({
       <Header>
         <HeaderText>
           <h2 className="type-xsmall-body">
-            {state.generationRequested ? "생성 결과" : "스테이징 캔버스"}
+            {resultActive ? "개선 결과" : upscaleActive ? "해상도 개선" : state.generationRequested ? "생성 결과" : "스테이징 캔버스"}
           </h2>
         </HeaderText>
-        {state.generationRequested ? (
+        {resultActive && upscale && upscaleResult.status === "done" ? <>
+          <TooltipIconAction caption="다운로드" onClick={() => downloadSuperResolutionImage(upscaleResult.src, upscaleResult.scale, upscale.shot.label)}><Download /></TooltipIconAction>
+          <TooltipIconAction caption="개선 결과 닫기" onClick={() => useUpscaleStore.getState().closeResult(upscale.key)}><X /></TooltipIconAction>
+        </> : upscaleActive && upscale ? <>
+          <TooltipIconAction caption="행동 되돌리기 (Ctrl+Z)" disabled={!upscaleHistory.past.length} onClick={() => useUpscaleStore.getState().undo(upscale.key)}><Undo2 /></TooltipIconAction>
+          <TooltipIconAction caption="행동 복구 (Ctrl+Shift+Z)" disabled={!upscaleHistory.future.length} onClick={() => useUpscaleStore.getState().redo(upscale.key)}><Redo2 /></TooltipIconAction>
+          <TooltipIconAction caption="선택영역 반전 (Ctrl+Shift+I)" disabled={!canInvert} onClick={() => useUpscaleStore.getState().invertSelection(upscale.key)}><Contrast /></TooltipIconAction>
+          <TooltipIconAction caption="선택영역 해제 (Ctrl+D)" disabled={!upscaleEditing} onClick={() => useUpscaleStore.getState().clearSelection(upscale.key)}><SquareDashed /></TooltipIconAction>
+          <TooltipIconAction caption="해상도 개선 닫기" onClick={() => state.setGenerationPanelTab("evaluation")}><X /></TooltipIconAction>
+        </> : state.generationRequested ? (
           <GeneratedNavigation
             detailView={Boolean(focusedShot?.imageUrl)}
             hasActiveHistory={Boolean(activeSet)}
@@ -161,13 +187,14 @@ export const StagingCanvas = memo(function StagingCanvas({
         ) : null}
       </Header>
         <CurrentArea onContextMenu={event => {
+          if (upscaleActive) return;
           const id = (event.target as HTMLElement).closest<HTMLElement>("[data-shot-id]")?.dataset.shotId ?? focusedShot?.id;
           const shot = state.generationShots.find(item => item.id === id && item.status === "done" && item.imageUrl);
           if (!shot) return;
           event.preventDefault();
           contextMenuRef.current?.open(shot.id, event.clientX, event.clientY);
-        }} onClick={event => { if (event.target === event.currentTarget) state.selectShot(null); }} onKeyDown={event => { if (event.key === "Escape") state.selectShot(null); }}>
-          {state.generationRequested ? focusedShot?.imageUrl ? (
+        }} onClick={event => { if (!upscaleActive && event.target === event.currentTarget) state.selectShot(null); }} onKeyDown={event => { if (!upscaleActive && event.key === "Escape") state.selectShot(null); }}>
+          {upscaleActive && upscale?.shot.imageUrl ? <UpscaleStage key={upscale.key} sessionKey={upscale.key} src={upscale.shot.imageUrl} title={upscale.shot.label} /> : state.generationRequested ? focusedShot?.imageUrl ? (
             <GeneratedImageViewer key={focusedShot.id} src={focusedShot.imageUrl} alt={`${focusedShot.label} 생성 결과`} onBack={() => setFocusedImage(null)} />
           ) : (
             <GeneratedProgressGrid

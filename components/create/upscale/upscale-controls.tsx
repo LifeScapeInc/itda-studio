@@ -1,0 +1,266 @@
+"use client";
+
+import { useEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
+import styled from "styled-components";
+import { X } from "lucide-react";
+import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
+import { EditableTitle } from "@/components/ui/editable-title";
+import { canPrepareUpscale, EMPTY_UPSCALE_DRAFT, useUpscaleStore } from "@/stores/useUpscaleStore";
+import { maskHasSelection, SELECTION_TOOLS, selectionMode, type MaskBitmap } from "@/system/create/upscale-mask";
+import { SUPER_RESOLUTION_SCALE } from "@/system/create/super-resolution";
+import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
+
+export const UpscaleIcon = styled.span<{ $name: string }>`
+  display: inline-block; width: 20px; height: 20px; flex: none; background: currentColor;
+  mask: url('/assets/upscale/${({ $name }) => $name}.svg') center / contain no-repeat;
+`;
+const Segments = styled.div`
+  display: flex; min-width: 0; border: 1px solid var(--color-border); border-radius: 4px;
+  > button { flex: 1; width: auto; height: 30px; flex-basis: auto; border-radius: 0; color: var(--color-main-primary); }
+  > button + button { border-left: 1px solid var(--color-border); }
+  > button:first-child { border-radius: 3px 0 0 3px; }
+  > button:last-child { border-radius: 0 3px 3px 0; }
+  > button[aria-checked='true'], > button[aria-checked='true']:hover { background: var(--color-main-primary); color: var(--color-main-neutral-light); }
+  > button:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: 2px; z-index: 1; }
+`;
+const SEGMENT_STYLE_4: CSSProperties = { width: 140, flexShrink: 0 };
+const SEGMENT_STYLE_2: CSSProperties = { width: 68, flexShrink: 0 };
+function SegmentPicker<T extends string>({ label, value, items, onChange }: {
+  label: string; value: T; items: readonly { value: T; label: string; icon: string }[]; onChange: (value: T) => void;
+}) {
+  return <Segments role="radiogroup" aria-label={label} style={items.length === 4 ? SEGMENT_STYLE_4 : items.length === 2 ? SEGMENT_STYLE_2 : undefined} onKeyDown={event => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const index = items.findIndex(item => item.value === value);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + items.length) % items.length;
+    onChange(items[next].value);
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('button')[next]?.focus();
+  }}>{items.map(item => <TooltipIconAction key={item.value} type="button" caption={item.label} role="radio" aria-checked={value === item.value} tabIndex={value === item.value ? 0 : -1} onClick={() => onChange(item.value)}><UpscaleIcon $name={item.icon} /></TooltipIconAction>)}</Segments>;
+}
+const Check = styled.label`
+  display: inline-flex; min-width: 0; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; line-height: 20px; cursor: pointer;
+  input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--color-main-primary); cursor: inherit; }
+`;
+function Checkbox({ children, ...props }: ComponentProps<"input">) {
+  return <Check><input {...props} type="checkbox" />{children}</Check>;
+}
+const Body = styled.div`display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto;`;
+const Heading = styled.h3`margin: 0; padding: 22px 16px 28px; font-size: 14px; font-weight: 500; text-align: center; overflow-wrap: anywhere;`;
+const Section = styled.section`
+  display: flex; flex-direction: column; gap: 12px; padding: 16px;
+  & + & { border-top: 1px solid var(--color-border); }
+  h4 { margin: 0; font-size: 13px; font-weight: 500; }
+`;
+const ReferenceRow = styled.div`
+  display: flex; align-items: center; gap: 8px; min-height: 28px;
+  > label { flex: none; }
+`;
+const Slot = styled.div`
+  display: flex; height: 26px; flex: 1; align-items: center; min-width: 0; padding-left: 8px;
+  border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-surface);
+  > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  > button { width: 28px; height: 24px; flex-basis: 28px; border-left: 1px solid var(--color-border); border-radius: 0; background: var(--color-main-neutral-light); }
+  > button:last-child { border-radius: 0 3px 3px 0; }
+`;
+const OptionRow = styled.div`display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; > span { color: var(--color-label-studio-comment); font-size: 12px; }`;
+const Options = styled.div`display: flex; flex-direction: column; gap: 12px; min-height: 146px; > label { font-weight: 400; }`;
+const Tolerance = styled.div`
+  display: flex; flex-direction: column; gap: 8px; color: var(--color-label-studio-comment); font-size: 12px;
+  > span { display: flex; justify-content: space-between; }
+  input[type='range'] { appearance: none; width: 100%; height: 12px; padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; cursor: pointer; }
+  input[type='range']::-webkit-slider-runnable-track { height: 2px; border: 0; border-radius: 1px; background: linear-gradient(to right, var(--color-main-primary) var(--tolerance-progress), var(--color-main-neutral) var(--tolerance-progress)); }
+  input[type='range']::-moz-range-track { height: 2px; border: 0; border-radius: 1px; background: linear-gradient(to right, var(--color-main-primary) var(--tolerance-progress), var(--color-main-neutral) var(--tolerance-progress)); }
+  input[type='range']::-webkit-slider-thumb { appearance: none; width: 10px; height: 10px; margin-top: -4px; border: 1px solid var(--color-main-primary); border-radius: 50%; background: var(--color-surface); }
+  input[type='range']::-moz-range-thumb { width: 8px; height: 8px; border: 1px solid var(--color-main-primary); border-radius: 50%; background: var(--color-surface); }
+  input[type='range']:focus-visible { outline: 1px solid var(--color-main-primary); outline-offset: 3px; }
+`;
+const ToleranceValue = styled.button`width: 48px; min-height: 20px; padding: 0; border: 0; background: transparent; color: var(--color-label-studio-black); font: inherit; text-align: right; cursor: text; font-variant-numeric: tabular-nums;`;
+const ToleranceInput = styled.input`width: 56px; height: 20px; padding: 0 3px; border: 1px solid var(--color-main-primary); border-radius: 3px; background: var(--color-surface); color: var(--color-label-studio-black); font: inherit; text-align: right; appearance: textfield; &::-webkit-inner-spin-button, &::-webkit-outer-spin-button { appearance: none; margin: 0; }`;
+
+function ColorTolerance({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const commit = () => {
+    if (draft.trim() && Number.isFinite(Number(draft))) onChange(Math.max(0, Math.min(255, Math.round(Number(draft)))));
+    setEditing(false);
+  };
+  return <Tolerance><span>색의 오차{editing
+    ? <ToleranceInput autoFocus type="number" min={0} max={255} step={1} aria-label="색의 오차 직접 입력" value={draft} onFocus={event => event.currentTarget.select()} onChange={event => setDraft(event.target.value)} onBlur={commit} onKeyDown={event => { event.stopPropagation(); if (event.key === "Enter") { event.preventDefault(); commit(); } if (event.key === "Escape") { event.preventDefault(); setEditing(false); } }} />
+    : <ToleranceValue type="button" aria-label={`색의 오차 ${value}, 직접 입력`} onClick={() => { setDraft(String(value)); setEditing(true); }}>{value.toFixed(1)}</ToleranceValue>}
+  </span><input type="range" aria-label="색의 오차" min="0" max="255" step="1" value={value} style={{ "--tolerance-progress": `${value / 255 * 100}%` } as CSSProperties} onChange={event => onChange(Number(event.target.value))} /></Tolerance>;
+}
+const Masks = styled.div`display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; figure { margin: 0; min-width: 0; } figcaption { margin-bottom: 8px; font-size: 12px; } canvas { display: block; width: 100%; aspect-ratio: 1; background: #000; border-radius: 4px; object-fit: contain; }`;
+const ErrorMessage = styled.p`margin: 0; font-size: 12px; color: var(--color-label-studio-comment);`;
+const Footer = styled.div`display: flex; flex-direction: column; gap: 8px; padding: 16px; margin-top: auto;`;
+const ResultMessage = styled.p`margin: 0; font-size: 12px; line-height: 1.5; color: var(--color-label-studio-comment); overflow-wrap: anywhere;`;
+const Action = styled.button`
+  width: 100%; height: 42px; border: 0; border-radius: 4px; background: var(--color-main-primary); color: var(--color-surface); font-size: 14px; font-weight: 500;
+  &:disabled { background: var(--color-main-neutral); color: var(--color-label-studio-comment); }
+`;
+const tools = SELECTION_TOOLS;
+const modes = [
+  { value: "new", label: "신규", icon: "new" }, { value: "add", label: "추가", icon: "add" },
+  { value: "subtract", label: "해제", icon: "subtract" }, { value: "intersect", label: "부분 선택", icon: "intersect" },
+] as const;
+const lassoMethods = [{ value: "single", label: "한 번에 조작", icon: "single" }, { value: "multiple", label: "여러 번 조작", icon: "multiple" }] as const;
+
+const PREVIEW_SIZE = 148;
+const REFERENCE_MAX_EDGE = 2048;
+
+/** Decodes once, shrinks to REFERENCE_MAX_EDGE on the long side, and returns a Blob for an object URL (never a data URL). */
+async function prepareReferenceImage(file: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, REFERENCE_MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1) return file;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("이미지를 처리할 수 없습니다.");
+    context.imageSmoothingQuality = "high";
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/webp", 0.92));
+    canvas.width = canvas.height = 0;
+    if (!blob) throw new Error("이미지를 처리할 수 없습니다.");
+    return blob;
+  } finally { bitmap.close(); }
+}
+
+function referenceId() {
+  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+/** Box-filters the mask straight into a preview-sized ImageData instead of allocating a full-resolution one. */
+function MaskPreview({ mask, label }: { mask: MaskBitmap | null; label: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const size = Math.max(1, Math.round((canvas.clientWidth || PREVIEW_SIZE) * (window.devicePixelRatio || 1)));
+    if (canvas.width !== size) canvas.width = size;
+    if (canvas.height !== size) canvas.height = size;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.fillStyle = "black"; context.fillRect(0, 0, size, size);
+    if (!mask || !maskHasSelection(mask)) return;
+    const scale = Math.min(size / mask.width, size / mask.height);
+    const width = Math.max(1, Math.round(mask.width * scale)), height = Math.max(1, Math.round(mask.height * scale));
+    const xStart = new Int32Array(width + 1);
+    for (let x = 0; x <= width; x++) xStart[x] = Math.min(mask.width, Math.floor(x * mask.width / width));
+    const image = context.createImageData(width, height);
+    const out = new Uint32Array(image.data.buffer);
+    for (let y = 0; y < height; y++) {
+      const y0 = Math.floor(y * mask.height / height), y1 = Math.max(y0 + 1, Math.floor((y + 1) * mask.height / height));
+      for (let x = 0; x < width; x++) {
+        const x0 = xStart[x], x1 = Math.max(x0 + 1, xStart[x + 1]);
+        let sum = 0;
+        for (let sy = y0; sy < y1; sy++) { const row = sy * mask.width; for (let sx = x0; sx < x1; sx++) sum += mask.pixels[row + sx]; }
+        const value = Math.round(sum / ((y1 - y0) * (x1 - x0)));
+        out[y * width + x] = 0xff000000 | (value << 16) | (value << 8) | value;
+      }
+    }
+    context.putImageData(image, Math.floor((size - width) / 2), Math.floor((size - height) / 2));
+  }, [mask]);
+  return <figure><figcaption>{label}</figcaption><canvas ref={ref} role="img" aria-label={`${label} 마스크 · ${maskHasSelection(mask) ? "영역 지정 완료" : "영역 미지정"}`} /></figure>;
+}
+
+export function UpscaleControls({ sessionKey, src, title, onRename }: { sessionKey: string; src: string; title: string; onRename: (title: string) => void }) {
+  const draft = useUpscaleStore(state => state.drafts[sessionKey] ?? EMPTY_UPSCALE_DRAFT);
+  const result = useUpscaleStore(state => state.results[sessionKey]);
+  const runSuperResolution = useUpscaleStore(state => state.runSuperResolution);
+  const running = result?.status === "running";
+  const mockMode = useAppSettingsStore(state => state.mockMode);
+  // Without a reference the selected image goes to /sr; with one, image + reference + both masks go to /ref-sr.
+  const improve = () => { void runSuperResolution(sessionKey, src, mockMode); };
+  const options = useUpscaleStore(state => state.options);
+  const setOptions = useUpscaleStore(state => state.setOptions);
+  const ctrl = useUpscaleStore(state => state.modifiers.ctrl);
+  const shift = useUpscaleStore(state => state.modifiers.shift);
+  const effectiveMode = selectionMode(options.mode, options.tool, ctrl, shift);
+  const setUseReference = useUpscaleStore(state => state.setUseReference);
+  const setReference = useUpscaleStore(state => state.setReference);
+  const [error, setError] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const ticket = useRef(0);
+  useEffect(() => () => { ticket.current++; }, []);
+  useEffect(() => { useUpscaleStore.getState().touchSession(sessionKey); }, [sessionKey]);
+  useEffect(() => {
+    const store = useUpscaleStore.getState;
+    const reset = () => store().setModifiers({ ctrl: false, shift: false, space: false });
+    const keydown = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input:not([type="checkbox"]), textarea, select, [contenteditable="true"]')) return;
+      const isSpace = event.code === "Space" || event.key === " ";
+      store().setModifiers({ ctrl: event.ctrlKey, shift: event.shiftKey, ...(isSpace ? { space: true } : {}) });
+      if (isSpace && target?.closest('[data-upscale-viewport]')) event.preventDefault();
+      if (event.ctrlKey && (event.code === "KeyZ" || event.key.toLowerCase() === "z")) {
+        event.preventDefault();
+        if (event.shiftKey) store().redo(sessionKey); else store().undo(sessionKey);
+        return;
+      }
+      if (!store().drafts[sessionKey]?.useReference) return;
+      if (event.ctrlKey && event.shiftKey && (event.code === "KeyI" || event.key.toLowerCase() === "i")) {
+        event.preventDefault(); store().invertSelection(sessionKey); return;
+      }
+      if (event.ctrlKey && (event.code === "KeyD" || event.key.toLowerCase() === "d")) {
+        event.preventDefault(); store().clearSelection(sessionKey); return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const key = event.code.startsWith("Key") ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
+      const tool = tools.find(tool => tool.key === key);
+      if (tool) { event.preventDefault(); store().setOptions({ tool: tool.value }); }
+    };
+    const keyup = (event: KeyboardEvent) => store().setModifiers({ ctrl: event.ctrlKey, shift: event.shiftKey, ...(event.code === "Space" || event.key === " " ? { space: false } : {}) });
+    window.addEventListener("keydown", keydown); window.addEventListener("keyup", keyup); window.addEventListener("blur", reset);
+    return () => { window.removeEventListener("keydown", keydown); window.removeEventListener("keyup", keyup); window.removeEventListener("blur", reset); reset(); };
+  }, [sessionKey]);
+  async function upload(file?: File) {
+    if (!file) return;
+    const current = ++ticket.current;
+    setError("");
+    if (!/^image\/(png|jpeg|webp|avif|gif)$/.test(file.type)) { setError("PNG, JPG, WebP, AVIF 또는 GIF 이미지를 선택해주세요."); return; }
+    if (file.size > 20 * 1024 * 1024) { setError("20MB 이하의 이미지를 선택해주세요."); return; }
+    setUploading(true);
+    try {
+      const blob = await prepareReferenceImage(file);
+      if (ticket.current !== current) return;
+      // The store revokes this URL once no draft or undo entry references it.
+      // The editor uses the reduced copy; ref-sr sends the original file at full resolution.
+      setReference(sessionKey, { id: referenceId(), src: URL.createObjectURL(blob), name: file.name, original: file });
+    } catch { if (ticket.current === current) setError("이미지를 열지 못했습니다. 다른 파일을 선택해주세요."); }
+    finally { if (ticket.current === current) setUploading(false); }
+  }
+  return <Body role="tabpanel" id="upscale-content" aria-labelledby="upscale-tab">
+    <Heading><EditableTitle label="이미지 제목" value={title} onSave={onRename} /></Heading>
+    <Section aria-label="참고 이미지"><ReferenceRow>
+      <Checkbox checked={draft.useReference} onChange={event => setUseReference(sessionKey, event.target.checked)}>참고 이미지 사용</Checkbox>
+      {draft.useReference && <Slot><span title={draft.reference?.name}>{uploading ? "불러오는 중…" : draft.reference?.name ?? "이미지 선택"}</span>
+        <TooltipIconAction caption={draft.reference ? "참고 이미지 교체" : "참고 이미지 업로드"} disabled={uploading} onClick={() => input.current?.click()}><UpscaleIcon $name="album" /></TooltipIconAction>
+        <TooltipIconAction caption="참고 이미지 삭제" disabled={!draft.reference || uploading} onClick={() => { ticket.current++; setReference(sessionKey, null); setError(""); }}><X /></TooltipIconAction>
+      </Slot>}
+    </ReferenceRow><input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/gif" hidden aria-label="참고 이미지 파일 선택" onChange={event => { void upload(event.target.files?.[0]); event.target.value = ""; }} />
+      {error && <ErrorMessage role="alert">{error}</ErrorMessage>}
+    </Section>
+    {draft.useReference && <>
+      <Section aria-label="선택 도구"><h4>선택 도구</h4><SegmentPicker label="선택 도구" value={options.tool} items={tools} onChange={tool => setOptions({ tool })} />
+        <Options>{options.tool !== "pan" && <>
+          <OptionRow><span>작성 방법</span><SegmentPicker label="작성 방법" value={effectiveMode} items={modes} onChange={mode => setOptions({ mode })} /></OptionRow>
+          {options.tool === "lasso" && <OptionRow><span>영역 작성 방법</span><SegmentPicker label="영역 작성 방법" value={options.lassoMethod} items={lassoMethods} onChange={lassoMethod => setOptions({ lassoMethod })} /></OptionRow>}
+          {(options.tool === "rectangle" || options.tool === "ellipse") && <Checkbox checked={options.rotateAfter} onChange={event => setOptions({ rotateAfter: event.target.checked })}>확정 후 각도 조정</Checkbox>}
+          {options.tool === "wand" && <><ColorTolerance value={options.tolerance} onChange={tolerance => setOptions({ tolerance })} /><Checkbox checked={options.contiguous} onChange={event => setOptions({ contiguous: event.target.checked })}>인접 픽셀 선택</Checkbox></>}
+          <Checkbox checked={options.antialias} onChange={event => setOptions({ antialias: event.target.checked })}>안티앨리어싱</Checkbox>
+        </>}</Options>
+      </Section>
+      <Section aria-label="마스크"><h4>마스크</h4><Masks><MaskPreview mask={draft.targetMask} label="대상 이미지" /><MaskPreview mask={draft.referenceMask} label="참고 이미지" /></Masks></Section>
+    </>}
+    <Footer>
+      {result?.status === "error" ? <ResultMessage role="alert">{result.message}</ResultMessage> : null}
+      {result?.status === "done" && result.open ? <ResultMessage role="status">{mockMode ? "목업 해상도 개선 결과를 표시하고 있습니다.": ''}</ResultMessage> : null}
+      <Action type="button" aria-busy={running} disabled={uploading || running || !canPrepareUpscale(draft)} onClick={improve}>
+        {running ? "해상도 개선 중…" : "해상도 개선"}
+      </Action>
+    </Footer>
+  </Body>;
+}

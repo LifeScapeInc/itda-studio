@@ -1,0 +1,291 @@
+"use client";
+
+import { create } from "zustand";
+import type { CreateStore } from "@/stores/create/create-store-types";
+import { invertMask, maskHasSelection, type MaskBitmap, type SelectionMode, type SelectionTool } from "@/system/create/upscale-mask";
+import { requestReferenceSuperResolution, requestSuperResolution, SUPER_RESOLUTION_SCALE } from "@/system/create/super-resolution";
+
+/** The latest run; src is either a store-owned object URL or the static mock asset. */
+export type UpscaleResult =
+  | { status: "running"; run: number }
+  | { status: "done"; run: number; src: string; open: boolean; scale: number }
+  | { status: "error"; run: number; message: string };
+
+export type UpscaleDraft = {
+  useReference: boolean;
+  /** src is an object URL owned by this store; it is revoked once no draft or history entry references it. */
+  /**
+   * `src` may be a reduced copy for editing performance. `original` is the uploaded file at full size;
+   * ref-sr sends it, with the reference mask scaled to its dimensions.
+   */
+  reference: { id: string; src: string; name: string; original?: Blob } | null;
+  targetMask: MaskBitmap | null;
+  referenceMask: MaskBitmap | null;
+};
+export type SelectionOptions = {
+  tool: SelectionTool;
+  mode: SelectionMode;
+  antialias: boolean;
+  lassoMethod: "single" | "multiple";
+  rotateAfter: boolean;
+  contiguous: boolean;
+  tolerance: number;
+};
+export const EMPTY_UPSCALE_DRAFT: UpscaleDraft = {
+  useReference: false, reference: null, targetMask: null, referenceMask: null,
+};
+type EditHistory = { past: UpscaleDraft[]; future: UpscaleDraft[] };
+export const EMPTY_UPSCALE_HISTORY: EditHistory = { past: [], future: [] };
+const HISTORY_LIMIT = 10;
+/** Mask bytes kept per session across past + current + future (shared buffers counted once). */
+const HISTORY_BYTE_BUDGET = 32 * 1024 * 1024;
+/** Sessions (shots) whose drafts and histories are kept; older ones are dropped. */
+const SESSION_LIMIT = 3;
+
+function draftBytes(draft: UpscaleDraft, seen: Set<Uint8Array>) {
+  let bytes = 0;
+  for (const mask of [draft.targetMask, draft.referenceMask]) {
+    if (!mask || seen.has(mask.pixels)) continue;
+    seen.add(mask.pixels); bytes += mask.pixels.byteLength;
+  }
+  return bytes;
+}
+
+/** Caps history by count, then drops the entries farthest from the current draft until the mask bytes fit the budget. */
+function boundHistory(current: UpscaleDraft, past: UpscaleDraft[], future: UpscaleDraft[]): EditHistory {
+  past = past.slice(-HISTORY_LIMIT); future = future.slice(-HISTORY_LIMIT);
+  const seen = new Set<Uint8Array>();
+  let bytes = draftBytes(current, seen);
+  let keepPast = 0, keepFuture = 0, pastOpen = true, futureOpen = true;
+  while ((pastOpen && keepPast < past.length) || (futureOpen && keepFuture < future.length)) {
+    if (pastOpen && keepPast < past.length) {
+      const cost = draftBytes(past[past.length - 1 - keepPast], seen);
+      if (bytes + cost > HISTORY_BYTE_BUDGET) pastOpen = false; else { bytes += cost; keepPast++; }
+    } else pastOpen = false;
+    if (futureOpen && keepFuture < future.length) {
+      const cost = draftBytes(future[future.length - 1 - keepFuture], seen);
+      if (bytes + cost > HISTORY_BYTE_BUDGET) futureOpen = false; else { bytes += cost; keepFuture++; }
+    } else futureOpen = false;
+  }
+  return { past: keepPast ? past.slice(-keepPast) : [], future: keepFuture ? future.slice(-keepFuture) : [] };
+}
+
+function editDraft(state: UpscaleStore, key: string, patch: Partial<UpscaleDraft>) {
+  const previous = state.drafts[key] ?? EMPTY_UPSCALE_DRAFT;
+  if (Object.entries(patch).every(([field, value]) => previous[field as keyof UpscaleDraft] === value)) return state;
+  const history = state.histories[key] ?? EMPTY_UPSCALE_HISTORY;
+  const next = { ...previous, ...patch };
+  return {
+    drafts: { ...state.drafts, [key]: next },
+    histories: { ...state.histories, [key]: boundHistory(next, [...history.past, previous], []) },
+  };
+}
+
+function withoutKeys<T>(record: Record<string, T>, keys: string[]) {
+  if (!keys.some(key => key in record)) return record;
+  const next = { ...record };
+  for (const key of keys) delete next[key];
+  return next;
+}
+
+// imageUrl may be a multi-MB data URL: hash each distinct string once.
+const imageHashes = new Map<string, number>();
+function imageHash(url: string) {
+  let hash = imageHashes.get(url);
+  if (hash !== undefined) return hash;
+  hash = 2166136261;
+  for (let i = 0; i < url.length; i++) hash = Math.imul(hash ^ url.charCodeAt(i), 16777619);
+  hash >>>= 0;
+  if (imageHashes.size >= 16) imageHashes.delete(imageHashes.keys().next().value!);
+  imageHashes.set(url, hash);
+  return hash;
+}
+
+export function upscaleSelection(state: Pick<CreateStore, "selectedShotIds" | "selectedShotId" | "generationShots" | "workspaceProjectId" | "activeHistoryId">) {
+  if (state.selectedShotIds.length !== 1) return null;
+  const shot = state.generationShots.find(item => item.id === state.selectedShotId && item.id === state.selectedShotIds[0] && item.status === "done" && item.imageUrl);
+  if (!shot?.imageUrl) return null;
+  return { shot, key: JSON.stringify([state.workspaceProjectId, state.activeHistoryId, shot.id, shot.imageUrl.length, imageHash(shot.imageUrl)]) };
+}
+
+export function canPrepareUpscale(draft: UpscaleDraft) {
+  return !draft.useReference || Boolean(draft.reference && maskHasSelection(draft.targetMask) && maskHasSelection(draft.referenceMask));
+}
+
+type UpscaleStore = {
+  /** Most recently used session keys, newest last. */
+  sessions: string[];
+  touchSession: (key: string) => void;
+  imageSizes: Record<string, Partial<Record<"target" | "reference", { src: string; width: number; height: number }>>>;
+  setImageSize: (key: string, side: "target" | "reference", image: { src: string; width: number; height: number }) => void;
+  invertSelection: (key: string) => void;
+  histories: Record<string, EditHistory>;
+  historyRevision: number;
+  undo: (key: string) => void;
+  redo: (key: string) => void;
+  modifiers: { ctrl: boolean; shift: boolean; space: boolean };
+  activeSide: "target" | "reference";
+  setModifiers: (modifiers: Partial<UpscaleStore["modifiers"]>) => void;
+  setActiveSide: (side: "target" | "reference") => void;
+  drafts: Record<string, UpscaleDraft>;
+  options: SelectionOptions;
+  setOptions: (patch: Partial<SelectionOptions>) => void;
+  setUseReference: (key: string, useReference: boolean) => void;
+  setReference: (key: string, reference: UpscaleDraft["reference"]) => void;
+  setMask: (key: string, side: "target" | "reference", mask: MaskBitmap | null) => void;
+  clearSelection: (key: string) => void;
+  results: Record<string, UpscaleResult>;
+  /** Runs existing SR, or displays the mock asset without an endpoint call. */
+  runSuperResolution: (key: string, imageUrl: string, mockMode?: boolean) => Promise<void>;
+  closeResult: (key: string) => void;
+};
+
+let resultRun = 0;
+
+export function getInvertTarget(state: Pick<UpscaleStore, "drafts" | "imageSizes" | "activeSide">, key: string) {
+  const draft = state.drafts[key];
+  if (!draft?.useReference) return null;
+  const side = state.activeSide === "reference" && draft.reference ? "reference" : "target";
+  const mask = side === "reference" ? draft.referenceMask : draft.targetMask;
+  const size = state.imageSizes[key]?.[side];
+  if (mask) return { side, mask, width: mask.width, height: mask.height };
+  if (!size || (side === "reference" && size.src !== draft.reference?.src)) return null;
+  return { side, mask: null, width: size.width, height: size.height };
+}
+
+// Editor-only state: drafts are never persisted into generation inputs. SR results stay in memory as object URLs.
+export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
+  sessions: [],
+  touchSession: key => set(state => {
+    if (state.sessions.at(-1) === key) return state;
+    const sessions = [...state.sessions.filter(item => item !== key), key];
+    const evicted = sessions.splice(0, Math.max(0, sessions.length - SESSION_LIMIT));
+    return {
+      sessions,
+      drafts: withoutKeys(state.drafts, evicted),
+      histories: withoutKeys(state.histories, evicted),
+      imageSizes: withoutKeys(state.imageSizes, evicted),
+      results: withoutKeys(state.results, evicted),
+    };
+  }),
+  imageSizes: {},
+  setImageSize: (key, side, image) => set(state => {
+    const current = state.imageSizes[key]?.[side];
+    if (current && current.src === image.src && current.width === image.width && current.height === image.height) return state;
+    return { imageSizes: { ...state.imageSizes, [key]: { ...state.imageSizes[key], [side]: image } } };
+  }),
+  invertSelection: key => set(state => {
+    const target = getInvertTarget(state, key);
+    if (!target) return state;
+    return {
+      ...editDraft(state, key, { [target.side === "reference" ? "referenceMask" : "targetMask"]: invertMask(target.mask, target.width, target.height) }),
+      historyRevision: state.historyRevision + 1,
+    };
+  }),
+  histories: {},
+  historyRevision: 0,
+  undo: key => set(state => {
+    const history = state.histories[key];
+    if (!history?.past.length) return state;
+    const next = history.past.at(-1)!;
+    return {
+      drafts: { ...state.drafts, [key]: next },
+      histories: { ...state.histories, [key]: boundHistory(next, history.past.slice(0, -1), [...history.future, state.drafts[key] ?? EMPTY_UPSCALE_DRAFT]) },
+      historyRevision: state.historyRevision + 1,
+    };
+  }),
+  redo: key => set(state => {
+    const history = state.histories[key];
+    if (!history?.future.length) return state;
+    const next = history.future.at(-1)!;
+    return {
+      drafts: { ...state.drafts, [key]: next },
+      histories: { ...state.histories, [key]: boundHistory(next, [...history.past, state.drafts[key] ?? EMPTY_UPSCALE_DRAFT], history.future.slice(0, -1)) },
+      historyRevision: state.historyRevision + 1,
+    };
+  }),
+  modifiers: { ctrl: false, shift: false, space: false },
+  activeSide: "target",
+  setModifiers: modifiers => set(state => {
+    const changed = (Object.keys(modifiers) as (keyof UpscaleStore["modifiers"])[]).some(field => modifiers[field] !== undefined && modifiers[field] !== state.modifiers[field]);
+    return changed ? { modifiers: { ...state.modifiers, ...modifiers } } : state;
+  }),
+  setActiveSide: activeSide => set(state => state.activeSide === activeSide ? state : { activeSide }),
+  drafts: {},
+  options: { tool: "pan", mode: "new", antialias: true, lassoMethod: "single", rotateAfter: false, contiguous: true, tolerance: 8 },
+  setOptions: patch => set(state => (Object.keys(patch) as (keyof SelectionOptions)[]).every(field => patch[field] === undefined || patch[field] === state.options[field])
+    ? state
+    : { options: { ...state.options, ...patch } }),
+  setUseReference: (key, useReference) => set(state => ({
+    ...editDraft(state, key, { useReference }),
+    ...(useReference ? { options: { ...state.options, tool: "pan" as const } } : {}),
+  })),
+  setReference: (key, reference) => set(state => editDraft(state, key, { reference, referenceMask: null })),
+  setMask: (key, side, mask) => set(state => editDraft(state, key, { [side === "target" ? "targetMask" : "referenceMask"]: mask })),
+  clearSelection: key => set(state => {
+    const referenceActive = state.activeSide === "reference" && state.drafts[key]?.reference;
+    const update = editDraft(state, key, { [referenceActive ? "referenceMask" : "targetMask"]: null });
+    return { ...update, historyRevision: state.historyRevision + 1 };
+  }),
+  results: {},
+  closeResult: key => set(state => {
+    const result = state.results[key];
+    return result?.status === "done" ? { results: { ...state.results, [key]: { ...result, open: false } } } : state;
+  }),
+  runSuperResolution: async (key, imageUrl, mockMode = false) => {
+    if (get().results[key]?.status === "running") return;
+    // Snapshot the draft at the click: later edits do not change the request in flight.
+    const draft = get().drafts[key] ?? EMPTY_UPSCALE_DRAFT;
+    if (!canPrepareUpscale(draft)) return;
+    const run = ++resultRun;
+    if (mockMode) {
+      set(state => ({ results: { ...state.results, [key]: { status: "done", run, src: "/assets/sr_mockup.png", open: true, scale: SUPER_RESOLUTION_SCALE } } }));
+      return;
+    }
+    set(state => ({ results: { ...state.results, [key]: { status: "running", run } } }));
+    let result: UpscaleResult;
+    try {
+      // With a reference, all four inputs go to ref-sr; canPrepareUpscale guarantees the reference and both masks.
+      const blob = draft.useReference && draft.reference && draft.targetMask && draft.referenceMask
+        ? await requestReferenceSuperResolution({
+          targetUrl: imageUrl,
+          referenceUrl: draft.reference.src,
+          referenceFile: draft.reference.original,
+          targetMask: draft.targetMask,
+          referenceMask: draft.referenceMask,
+        })
+        : await requestSuperResolution(imageUrl);
+      result = { status: "done", run, src: URL.createObjectURL(blob), open: true, scale: SUPER_RESOLUTION_SCALE };
+    } catch (error) {
+      result = { status: "error", run, message: error instanceof Error ? error.message : "해상도를 개선하지 못했습니다." };
+    }
+    // Drop a result whose session was evicted or replaced by a newer run meanwhile.
+    if (get().results[key]?.run !== run) {
+      if (result.status === "done") URL.revokeObjectURL(result.src);
+      return;
+    }
+    set(state => ({ results: { ...state.results, [key]: result } }));
+  },
+}));
+
+function referenceUrls(state: Pick<UpscaleStore, "drafts" | "histories">) {
+  const urls = new Set<string>();
+  const add = (draft: UpscaleDraft) => { if (draft.reference?.src.startsWith("blob:")) urls.add(draft.reference.src); };
+  for (const draft of Object.values(state.drafts)) add(draft);
+  for (const history of Object.values(state.histories)) { history.past.forEach(add); history.future.forEach(add); }
+  return urls;
+}
+
+// Revoke reference object URLs that no draft or undo/redo entry can reach any more (replaced, deleted, history trimmed or session evicted).
+useUpscaleStore.subscribe((state, previous) => {
+  // Revoke SR result URLs that were replaced by a newer run or dropped with their session.
+  if (state.results !== previous.results) {
+    for (const [key, result] of Object.entries(previous.results)) {
+      const current = state.results[key];
+      if (result.status === "done" && result.src.startsWith("blob:") && !(current?.status === "done" && current.src === result.src)) URL.revokeObjectURL(result.src);
+    }
+  }
+  if (state.drafts === previous.drafts && state.histories === previous.histories) return;
+  const live = referenceUrls(state);
+  for (const url of referenceUrls(previous)) if (!live.has(url)) URL.revokeObjectURL(url);
+});

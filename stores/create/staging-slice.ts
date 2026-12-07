@@ -30,7 +30,7 @@ export const createStagingSlice: CreateSlice<StagingSlice> = (set) => ({
       selectedShotIds: ids,
       selectedShotId: ids.includes(id) ? id : ids.at(-1) ?? null,
       selectionAnchorId: modifiers.shiftKey ? state.selectionAnchorId ?? id : id,
-      generationPanelTab: "evaluation",
+      generationPanelTab: state.generationPanelTab === "upscale" ? "upscale" : "evaluation",
     };
   }),
   navigateSelection: direction => set(state => {

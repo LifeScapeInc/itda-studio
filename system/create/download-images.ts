@@ -22,6 +22,20 @@ export function downloadGenerationImage(
   anchor.remove();
 }
 
+/** Super-resolution file name: `sr-{scale}-{original name}.png`. */
+export function superResolutionFileName(scale: number, label: string): string {
+  return `sr-${scale}-${safeFileName(label) || "image"}.png`;
+}
+
+export function downloadSuperResolutionImage(src: string, scale: number, label: string): void {
+  const anchor = document.createElement("a");
+  anchor.href = src;
+  anchor.download = superResolutionFileName(scale, label);
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
 export async function downloadGenerationSet(
   shots: LibraryGenerationShot[],
   prefix: string,
