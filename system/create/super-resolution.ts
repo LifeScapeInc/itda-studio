@@ -5,6 +5,9 @@ import type { MaskBitmap } from "./upscale-mask";
 
 /** Matches the GPU server default for `/api/v1/adarefsr/sr`. */
 export const SUPER_RESOLUTION_SCALE = 2;
+/** Output scales offered in the upscale tab; sent as the `scale` form field. */
+export const SUPER_RESOLUTION_SCALES = [1, 2, 4] as const;
+export type SuperResolutionScale = (typeof SUPER_RESOLUTION_SCALES)[number];
 /** SR waits in the GPU queue and returns only when done, so allow longer than other GPU calls. */
 const SUPER_RESOLUTION_TIMEOUT_MS = 300_000;
 const MAX_INPUT_BYTES = 25 * 1024 * 1024;
@@ -90,8 +93,8 @@ export function superResolutionErrorMessage(error: unknown): string {
   return "해상도를 개선하지 못했습니다.";
 }
 
-async function postSuperResolution(path: string, form: FormData, signal: AbortSignal): Promise<Blob> {
-  form.set("scale", String(SUPER_RESOLUTION_SCALE));
+async function postSuperResolution(path: string, form: FormData, signal: AbortSignal, scale: number): Promise<Blob> {
+  form.set("scale", String(scale));
   const response = await gpuFetch(path, { method: "POST", body: form, signal });
   if (!response.ok) {
     if (response.status === 503) throw new Error("해상도 개선 대기열이 가득 찼습니다. 잠시 후 다시 시도해 주세요.");
@@ -108,11 +111,11 @@ async function postSuperResolution(path: string, form: FormData, signal: AbortSi
  * Super-resolves one image without a reference (`POST /api/v1/adarefsr/sr`).
  * The browser sends the image straight to the GPU server; the PNG result is returned as a Blob.
  */
-export async function requestSuperResolution(imageUrl: string, cancel?: AbortSignal): Promise<Blob> {
+export async function requestSuperResolution(imageUrl: string, cancel?: AbortSignal, scale: number = SUPER_RESOLUTION_SCALE): Promise<Blob> {
   const signal = requestSignal(cancel);
   const form = new FormData();
   form.set("lq_image", await imageBlob(imageUrl, signal), "input");
-  return postSuperResolution("/api/v1/adarefsr/sr", form, signal);
+  return postSuperResolution("/api/v1/adarefsr/sr", form, signal, scale);
 }
 
 export type ReferenceSuperResolutionInput = {
@@ -146,6 +149,7 @@ async function referenceBlob(referenceUrl: string, referenceFile: Blob | undefin
 export async function requestReferenceSuperResolution(
   { targetUrl, targetFile, referenceUrl, referenceFile, targetMask, referenceMask }: ReferenceSuperResolutionInput,
   cancel?: AbortSignal,
+  scale: number = SUPER_RESOLUTION_SCALE,
 ): Promise<Blob> {
   const signal = requestSignal(cancel);
   const [target, reference] = await Promise.all([
@@ -163,5 +167,5 @@ export async function requestReferenceSuperResolution(
   form.set("ref_image", reference, "reference");
   form.set("lq_mask", lqMask, "lq-mask.png");
   form.set("ref_mask", refMask, "ref-mask.png");
-  return postSuperResolution("/api/v1/adarefsr/ref-sr", form, signal);
+  return postSuperResolution("/api/v1/adarefsr/ref-sr", form, signal, scale);
 }

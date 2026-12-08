@@ -12,6 +12,7 @@ import { decodeStoredMask, type MaskCollectionEntry } from "@/system/create/mask
 import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
 import { useMaskCollectionStore } from "@/stores/useMaskCollectionStore";
 import { MaskCollectionModal } from "./mask-collection-modal";
+import { ScaleDropdown } from "./scale-dropdown";
 
 export const UpscaleIcon = styled.span<{ $name: string }>`
   display: inline-block; width: 20px; height: 20px; flex: none; background: currentColor;
@@ -47,7 +48,9 @@ const Check = styled.label`
 function Checkbox({ children, ...props }: ComponentProps<"input">) {
   return <Check><input {...props} type="checkbox" />{children}</Check>;
 }
-const Body = styled.div`display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto;`;
+const Body = styled.div`display: flex; flex: 1; min-height: 0; flex-direction: column;`;
+/** Only the options between the title and the run button scroll; both stay in place. */
+const Scroll = styled.div`display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto;`;
 const Heading = styled.h3`
   display: flex; min-height: 28px; flex-shrink: 0; align-items: center; justify-content: center;
   margin: 16px 16px 8px; padding: 0 36px;
@@ -99,7 +102,7 @@ function ColorTolerance({ value, onChange }: { value: number; onChange: (value: 
 const Masks = styled.div`display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; figure { margin: 0; min-width: 0; } figcaption { display: flex; min-height: 28px; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 8px; font-size: 12px; } figcaption > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } canvas { display: block; width: 100%; aspect-ratio: 1; background: #000; border-radius: 4px; object-fit: contain; }`;
 const MaskActions = styled.span`display: flex; flex: none; align-items: center; > button { width: 24px; height: 24px; flex-basis: 24px; } svg { width: 15px; height: 15px; }`;
 const ErrorMessage = styled.p`margin: 0; font-size: 12px; color: var(--color-label-studio-comment);`;
-const Footer = styled.div`display: flex; flex-direction: column; gap: 8px; padding: 16px; margin-top: auto;`;
+const Footer = styled.div`display: flex; flex: none; flex-direction: column; gap: 8px; padding: 16px; margin-top: auto;`;
 const ResultMessage = styled.p`margin: 0; font-size: 12px; line-height: 1.5; color: var(--color-label-studio-comment); overflow-wrap: anywhere;`;
 const SecondaryAction = styled.button`
   height: 32px; padding: 0 12px; border: 1px solid var(--color-border); border-radius: var(--radius-panel);
@@ -107,6 +110,21 @@ const SecondaryAction = styled.button`
   &:hover { background: var(--color-main-neutral-light); }
   &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: 2px; }
 `;
+const Guide = styled.div`
+  display: flex; flex-direction: column; gap: 6px; color: var(--color-label-studio-comment); font-size: 12px; line-height: 1.6;
+  p { margin: 0; overflow-wrap: anywhere; }
+  strong { color: var(--color-label-studio-black); font-weight: 500; }
+`;
+/** A short introduction of the selected SR mode for people new to it. */
+function ModeGuide({ mode }: { mode: "plain" | "reference" }) {
+  if (mode === "plain") return <Guide aria-label="기능 소개">
+    <p>참고 자료 없이 선택한 이미지만으로 해상도를 키웁니다. 전체 이미지를 고르게 선명하게 만들 때 사용하세요.</p>
+  </Guide>;
+  return <Guide aria-label="기능 소개">
+    <p>원본 소재가 선명하게 찍힌 <strong>참고 이미지</strong>를 함께 주면, 그 디테일을 참고해 더 정확하게 복원합니다.</p>
+    <p><strong>대상 이미지 마스크</strong>는 결과물에서 개선할 영역을, <strong>참고 이미지 마스크</strong>는 참고 이미지에서 반영할 부분을 지정합니다.</p>
+  </Guide>;
+}
 const tools = SELECTION_TOOLS;
 const modes = [
   { value: "new", label: "신규", icon: "new" }, { value: "add", label: "추가", icon: "add" },
@@ -185,6 +203,8 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
   // Without a reference the selected image goes to /sr; with one, image + reference + both masks go to /ref-sr.
   const improve = () => { void runSuperResolution(sessionKey, src, mockMode, shotId); };
   const options = useUpscaleStore(state => state.options);
+  const scale = useUpscaleStore(state => state.scale);
+  const setScale = useUpscaleStore(state => state.setScale);
   const setOptions = useUpscaleStore(state => state.setOptions);
   const ctrl = useUpscaleStore(state => state.modifiers.ctrl);
   const shift = useUpscaleStore(state => state.modifiers.shift);
@@ -294,6 +314,7 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
   }
   return <Body role="tabpanel" id="upscale-content" aria-labelledby="upscale-tab">
     <Heading><EditableTitle label="이미지 제목" value={title} onSave={onRename} /></Heading>
+    <Scroll>
     <Section aria-label="참고 이미지"><ReferenceRow>
       <Checkbox checked={draft.useReference} onChange={event => setUseReference(sessionKey, event.target.checked)}>참고 이미지 사용</Checkbox>
       {draft.useReference && <Slot><span title={draft.reference?.name}>{uploading ? "불러오는 중…" : draft.reference?.name ?? "이미지 선택"}</span>
@@ -302,6 +323,7 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
       </Slot>}
     </ReferenceRow><input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/gif" hidden aria-label="참고 이미지 파일 선택" onChange={event => { void upload(event.target.files?.[0]); event.target.value = ""; }} />
       {error && <ErrorMessage role="alert">{error}</ErrorMessage>}
+      <ModeGuide mode={draft.useReference ? "reference" : "plain"} />
     </Section>
     {draft.useReference && <>
       <Section aria-label="선택 도구"><h4>선택 도구</h4><SegmentPicker label="선택 도구" value={options.tool} items={tools} onChange={tool => setOptions({ tool })} />
@@ -318,6 +340,9 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
         {maskStatus ? <ResultMessage role={maskStatus.error ? "alert" : "status"}>{maskStatus.message}</ResultMessage> : null}
       </Section>
     </>}
+    {/* Below the masks in reference mode, right after the introduction otherwise; Section adds the divider. */}
+    <Section aria-label="배율"><OptionRow><span>배율</span><ScaleDropdown label="해상도 개선 배율" value={scale} disabled={running} onChange={setScale} /></OptionRow></Section>
+    </Scroll>
     <Footer>
       {result?.status === "error" ? <ResultMessage role="alert">{result.message}</ResultMessage> : null}
       {result?.status === "done" && result.open && mockMode ? <ResultMessage role="status">목업 해상도 개선 결과를 표시하고 있습니다.</ResultMessage> : null}

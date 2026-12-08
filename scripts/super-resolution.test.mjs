@@ -438,3 +438,25 @@ test("importing a reference pair replaces the reference image and its mask", () 
   assert.equal(draft.referenceMask, mask);
   assert.equal(draft.target, null);
 });
+
+test("the chosen scale is sent to the GPU and recorded on the result", async () => {
+  const s = client(() => new Response(new Blob(["result"], { type: "image/png" })));
+  await s.requestSuperResolution("/api/assets/11111111-1111-4111-a111-111111111111", undefined, 4);
+  assert.equal(s.calls[0].init.body.get("scale"), "4");
+  assert.deepEqual([...s.SUPER_RESOLUTION_SCALES], [1, 2, 4]);
+
+  const seen = [];
+  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", { ...upscaleStoreDeps(),
+    zustand: require("zustand"),
+    "@/system/create/upscale-mask": { invertMask: () => null, maskHasSelection: () => false },
+    "@/system/create/super-resolution": { SUPER_RESOLUTION_SCALE: 2, requestSuperResolution: async (_url, _signal, scale) => { seen.push(scale); return png(); } },
+  }, { URL: { createObjectURL: () => "blob:result", revokeObjectURL() {} }, AbortController });
+  assert.equal(store.getState().scale, 2);
+  store.getState().setScale(1);
+  await store.getState().runSuperResolution("shot", "/api/assets/target");
+  assert.deepEqual(seen, [1]);
+  assert.equal(store.getState().results.shot.scale, 1);
+  store.getState().setScale(4);
+  await store.getState().runSuperResolution("shot", "/api/assets/target", true);
+  assert.equal(store.getState().results.shot.scale, 4);
+});

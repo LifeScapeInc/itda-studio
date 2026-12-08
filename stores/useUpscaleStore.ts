@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import type { CreateStore } from "@/stores/create/create-store-types";
 import { invertMask, maskHasSelection, type MaskBitmap, type SelectionMode, type SelectionTool } from "@/system/create/upscale-mask";
-import { maskToPng, requestReferenceSuperResolution, requestSuperResolution, SUPER_RESOLUTION_SCALE, superResolutionErrorMessage } from "@/system/create/super-resolution";
+import { maskToPng, requestReferenceSuperResolution, requestSuperResolution, SUPER_RESOLUTION_SCALE, superResolutionErrorMessage, type SuperResolutionScale } from "@/system/create/super-resolution";
 import { superResolutionHistory, superResolutionLabel, type SuperResolutionImage } from "@/system/create/super-resolution-shot";
 import { uploadFile } from "@/system/cloud/client";
 import { reportCloudError } from "@/stores/useCloudSyncStore";
@@ -223,6 +223,9 @@ type UpscaleStore = {
   importMaskPair: (key: string, side: "target" | "reference", image: UpscaleImage, mask: MaskBitmap) => void;
   clearSelection: (key: string) => void;
   results: Record<string, UpscaleResult>;
+  /** Output scale for the next run (x1, x2 or x4); shared by every session like the selection options. */
+  scale: SuperResolutionScale;
+  setScale: (scale: SuperResolutionScale) => void;
   /** Runs existing SR, or displays the mock asset without an endpoint call. */
   /** When `sourceShotId` is given, a shown result is also saved as a new history of its inputs and result, titled `{label}_x{scale}`. */
   runSuperResolution: (key: string, imageUrl: string, mockMode?: boolean, sourceShotId?: string) => Promise<void>;
@@ -335,6 +338,8 @@ export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
     return { ...update, historyRevision: state.historyRevision + 1 };
   }),
   results: {},
+  scale: (SUPER_RESOLUTION_SCALE ?? 2) as SuperResolutionScale,
+  setScale: scale => set(state => state.scale === scale ? state : { scale }),
   closeResult: key => set(state => {
     const result = state.results[key];
     return result?.status === "done" && result.open ? { results: { ...state.results, [key]: { ...result, open: false } } } : state;
@@ -353,14 +358,15 @@ export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
     // Snapshot the draft at the click: later edits do not change the request in flight.
     const draft = get().drafts[key] ?? EMPTY_UPSCALE_DRAFT;
     if (!canPrepareUpscale(draft)) return;
+    const scale = get().scale;
     // An imported target pair replaces the selected shot's image in reference mode.
     const target = draft.useReference ? draft.target : null;
     const run = ++resultRun;
     if (mockMode) {
-      set(state => ({ results: { ...state.results, [key]: { status: "done", run, src: MOCK_RESULT_SRC, open: true, scale: SUPER_RESOLUTION_SCALE } } }));
+      set(state => ({ results: { ...state.results, [key]: { status: "done", run, src: MOCK_RESULT_SRC, open: true, scale } } }));
       if (sourceShotId) {
         const mock = await fetch(MOCK_RESULT_SRC).then(response => response.blob()).catch(() => null);
-        if (mock) await addRunToHistory({ sourceShotId, imageUrl, draft, result: mock, scale: SUPER_RESOLUTION_SCALE });
+        if (mock) await addRunToHistory({ sourceShotId, imageUrl, draft, result: mock, scale });
       }
       return;
     }
@@ -379,10 +385,10 @@ export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
           referenceFile: draft.reference.original,
           targetMask: draft.targetMask,
           referenceMask: draft.referenceMask,
-        }, controller.signal)
-        : await requestSuperResolution(imageUrl, controller.signal);
+        }, controller.signal, scale)
+        : await requestSuperResolution(imageUrl, controller.signal, scale);
       image = blob;
-      result = { status: "done", run, src: URL.createObjectURL(blob), open: true, scale: SUPER_RESOLUTION_SCALE };
+      result = { status: "done", run, src: URL.createObjectURL(blob), open: true, scale };
     } catch (error) {
       result = { status: "error", run, message: superResolutionErrorMessage(error) };
     } finally {
