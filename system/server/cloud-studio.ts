@@ -303,6 +303,44 @@ export async function loadBookmarks() {
         return { ...snapshot, id: `bookmark:${b.asset_id}`, label: snapshot?.label ?? "저장한 이미지", ratio: snapshot?.ratio ?? "original", resolution: snapshot?.resolution ?? "", status: "done", bookmarked: true, imageUrl: assetUrl(b.asset_id), metadata: snapshot?.metadata ?? { finalPrompt: "", generatedAt: b.created_at, aiModel: "", variationType: "", quality: "", editMode: "", light: "", mood: "", props: [], additionalDirection: "", imageSize: "" } } as LibraryGenerationShot;
     });
 }
+type MaskPairRow = {
+    id: string;
+    name: string;
+    side: "target" | "reference";
+    image_asset_id: string;
+    mask_asset_id: string;
+    mask_width: number;
+    mask_height: number;
+    created_at: string;
+};
+export type MaskPairRecord = {
+    id: string;
+    name: string;
+    side: "target" | "reference";
+    imageUrl: string;
+    maskUrl: string;
+    maskWidth: number;
+    maskHeight: number;
+    createdAt: string;
+};
+/** Mask collection of reference SR, newest first. */
+export async function loadMaskPairs(): Promise<MaskPairRecord[]> {
+    const rows = await list<MaskPairRow>("mask_pairs", "deleted_at=is.null&order=created_at.desc,id");
+    return rows.map(r => ({ id: r.id, name: r.name, side: r.side, imageUrl: assetUrl(r.image_asset_id), maskUrl: assetUrl(r.mask_asset_id), maskWidth: r.mask_width, maskHeight: r.mask_height, createdAt: r.created_at }));
+}
+export async function saveMaskPair(pair: Omit<MaskPairRecord, "createdAt">) {
+    const image = assetId(pair.imageUrl), mask = assetId(pair.maskUrl);
+    if (!image || !mask)
+        throw new CloudError("파일 업로드가 끝나지 않았습니다.", 400);
+    await checkedAssets([pair.imageUrl, pair.maskUrl]);
+    const { workspace, owner } = cloudConfig();
+    // The client picks the ID, so a retried save does not add a second row.
+    await db("mask_pairs", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates" }, body: JSON.stringify({ id: uuid.parse(pair.id), workspace_id: workspace, created_by: owner, name: pair.name.trim(), side: pair.side, image_asset_id: image, mask_asset_id: mask, mask_width: pair.maskWidth, mask_height: pair.maskHeight }) });
+}
+export async function deleteMaskPair(id: string) {
+    const { workspace } = cloudConfig();
+    await db(`mask_pairs?workspace_id=eq.${workspace}&id=eq.${uuid.parse(id)}&deleted_at=is.null`, { method: "PATCH", body: JSON.stringify({ deleted_at: new Date().toISOString() }) });
+}
 export async function removeBookmark(id: string) { const { workspace, owner } = cloudConfig(); await db(`bookmarks?workspace_id=eq.${workspace}&user_id=eq.${owner}&asset_id=eq.${uuid.parse(id)}`, { method: "DELETE" }); }
 async function preserveImportedBookmarks() {
     const { workspace, owner } = cloudConfig();

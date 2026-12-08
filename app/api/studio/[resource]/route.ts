@@ -18,6 +18,7 @@ const fidelity = z.discriminatedUnion("status", [
 const historySchema = z.object({ id: uuid, projectId: uuid.nullish(), version: z.number().int().nonnegative().optional(), title: z.string().min(1).max(300), createdAt: z.iso.datetime({ offset: true }), shots: z.array(z.object({ id: z.string().min(1).max(300), label: z.string(), ratio: z.enum(["1:1", "3:4", "4:5", "9:16", "16:9", "3:2", "original"]), resolution: z.string(), status: z.enum(["pending", "generating", "done", "error"]), imageUrl: z.string().optional(), error: z.string().optional(), bookmarked: z.boolean(), fidelity: fidelity.optional(), technicalQuality: fidelity.optional(), metadata: z.object({ finalPrompt: z.string(), generatedAt: z.string(), aiModel: z.string(), variationType: z.string(), quality: z.string(), editMode: z.string(), light: z.string(), mood: z.string(), props: z.array(z.string()), additionalDirection: z.string(), imageSize: z.string(), inputImages: z.array(z.object({ kind: z.enum(["product", "reference"]), label: z.string(), imageUrl: z.string() })).optional() }).passthrough() }).passthrough()).max(200) });
 const brandSchema = z.object({ id: uuid, name: z.string().trim().min(1).max(120), version: z.number().int().positive(), createdAt: z.string(), updatedAt: z.string(), images: z.array(z.object({ id: z.string(), name: z.string(), imageUrl: z.string(), caseType: z.enum(["positive", "negative"]).optional() })).max(300) });
 const projectSchema = z.object({ projectName: z.string().trim().min(1).max(300), workType: kind, stage: z.enum(["draft", "final"]), manager: z.string().optional(), company: z.string().optional(), email: z.string().optional(), deliveryDueDate: z.string().nullable().optional() });
+const maskPairSchema = z.object({ id: uuid, name: z.string().trim().min(1).max(300), side: z.enum(["target", "reference"]), imageUrl: z.string(), maskUrl: z.string(), maskWidth: z.number().int().positive().max(8192), maskHeight: z.number().int().positive().max(8192) });
 const token = z.number().int().nonnegative();
 const usageSchema = z.object({ id: uuid, occurredAt: z.iso.datetime({ offset: true }), usage: z.object({ total: token, inputText: token, inputImage: token, outputText: token, outputImage: token }), context: z.object({ key: z.string(), label: z.string(), detail: z.string().optional(), model: z.string().optional() }) });
 export async function GET(request: Request, { params }: {
@@ -37,6 +38,7 @@ export async function GET(request: Request, { params }: {
             case "bookmarks": return Response.json(await studio.loadBookmarks());
             case "workspace": return Response.json(await studio.loadWorkspace(kind.parse(search.get("kind")), search.get("projectId") ? uuid.parse(search.get("projectId")) : null));
             case "usage": return Response.json(await loadUsage());
+            case "mask-pairs": return Response.json(await studio.loadMaskPairs());
             default: return new Response(null, { status: 404 });
         }
     }
@@ -82,6 +84,12 @@ export async function POST(request: Request, { params }: {
                 break;
             case "delete-bookmark":
                 await studio.removeBookmark(uuid.parse(body.id));
+                break;
+            case "mask-pairs":
+                await studio.saveMaskPair(maskPairSchema.parse(body));
+                break;
+            case "delete-mask-pair":
+                await studio.deleteMaskPair(uuid.parse(body.id));
                 break;
             case "workspace": return Response.json(await studio.saveWorkspace(kind.parse(body.kind), uuid.nullable().parse(body.projectId), z.record(z.string(), z.unknown()).parse(body.state), z.number().int().nonnegative().parse(body.version)));
             case "usage": {

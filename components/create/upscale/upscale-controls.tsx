@@ -7,8 +7,8 @@ import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
 import { PrimaryIconButton } from "@/components/ui/primary-icon-button";
 import { EditableTitle } from "@/components/ui/editable-title";
 import { EMPTY_UPSCALE_DRAFT, upscaleBlocker, useUpscaleStore } from "@/stores/useUpscaleStore";
-import { maskHasSelection, SELECTION_TOOLS, selectionMode, withMaskBounds, type MaskBitmap } from "@/system/create/upscale-mask";
-import type { MaskCollectionEntry } from "@/system/create/mask-collection";
+import { maskHasSelection, SELECTION_TOOLS, selectionMode, type MaskBitmap } from "@/system/create/upscale-mask";
+import { decodeStoredMask, type MaskCollectionEntry } from "@/system/create/mask-collection";
 import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
 import { useMaskCollectionStore } from "@/stores/useMaskCollectionStore";
 import { MaskCollectionModal } from "./mask-collection-modal";
@@ -258,11 +258,13 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
     setImporting(true);
     const current = ++ticket.current;
     try {
+      const response = await fetch(entry.imageUrl, { credentials: "same-origin" });
+      if (!response.ok) throw new Error("저장된 이미지를 불러오지 못했습니다.");
+      const original = await response.blob();
       // Same reduced editor copy as an uploaded reference; SR still sends the stored original.
-      const blob = await prepareReferenceImage(entry.image);
+      const [blob, mask] = await Promise.all([prepareReferenceImage(original), decodeStoredMask(entry)]);
       if (ticket.current !== current) return;
-      const mask = withMaskBounds({ width: entry.mask.width, height: entry.mask.height, pixels: new Uint8Array(entry.mask.pixels) });
-      useUpscaleStore.getState().importMaskPair(sessionKey, side, { id: referenceId(), src: URL.createObjectURL(blob), name: entry.name, original: entry.image }, mask);
+      useUpscaleStore.getState().importMaskPair(sessionKey, side, { id: referenceId(), src: URL.createObjectURL(blob), name: entry.name, original }, mask);
       setMaskStatus({ message: `${side === "target" ? "대상" : "참고"} 이미지와 마스크를 '${entry.name}'(으)로 교체했습니다.` });
     } catch {
       if (ticket.current === current) setMaskStatus({ message: "저장된 이미지를 열지 못했습니다.", error: true });

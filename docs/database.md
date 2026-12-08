@@ -85,6 +85,7 @@ erDiagram
 | 북마크 | `bookmarks` | 사용자가 저장한 특정 이미지 자산과 당시 스냅샷 |
 | 브랜드 | `brands` | 브랜드 이름과 가이드. 버전별 테이블은 없음 |
 | 브랜드 | `brand_assets` | 브랜드 이미지, 긍정·부정 사례 구분, 순서 |
+| 해상도 개선 | `mask_pairs` | 참고 이미지 해상도 개선의 마스크 모음. 이미지 자산과 마스크 PNG 자산을 한 쌍으로 저장 |
 | BF | `brand_embeddings` | 브랜드별 현재 네 합계 벡터·사례 수·인코더 설정 |
 | 무드보드 | `moodboards` | 컨셉 이름·설명·태그 |
 | 무드보드 | `moodboard_items` | 이미지 연결·출처·순서·콜라주 배치 |
@@ -532,6 +533,21 @@ UNIQUE `(workspace_id, asset_id)`. 상태별 CHECK와 같은 workspace의 복합
 | `position` | `integer not null default 0 check (position >= 0)` |
 | `source` | `text not null default 'reference' check (source in ('reference','feedback'))` |
 | `feedback_reasons` | `text[] not null default '{}'` — fidelity/bf/tq만 허용, feedback은 라벨 필수, negative feedback은 bf 사유 필수 |
+
+### `mask_pairs`
+
+| 컬럼 | 현재 SQL 정의 |
+| --- | --- |
+| `id` | `uuid primary key default gen_random_uuid()` — 클라이언트가 정해 재시도해도 한 행만 저장 |
+| `workspace_id` | `uuid not null references public.workspaces(id)` |
+| `created_by` | `uuid not null references public.users(id)` |
+| `name` | `text not null check (length(trim(name)) between 1 and 300)` |
+| `side` | `text not null check (side in ('target','reference'))` — 저장한 쪽(대상/참고 이미지) |
+| `image_asset_id` | `uuid not null`, `(workspace_id, image_asset_id)` → `assets` |
+| `mask_asset_id` | `uuid not null`, `(workspace_id, mask_asset_id)` → `assets`. 흑백 PNG(흰색=선택) |
+| `mask_width` / `mask_height` | `integer not null check (> 0)` — 에디터 마스크 해상도 |
+| `created_at` | `timestamptz not null default now()` |
+| `deleted_at` | `timestamptz` — 삭제는 soft delete |
 
 ### `moodboards`
 

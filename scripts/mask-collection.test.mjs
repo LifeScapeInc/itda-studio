@@ -7,58 +7,55 @@ const require = createRequire(import.meta.url);
 const masks = loadTs("system/create/upscale-mask.ts");
 const mask = pixels => ({ width: pixels.length, height: 1, pixels: new Uint8Array(pixels) });
 
-function loadStore({ fetched = [], db = new Map() } = {}) {
-  const collection = loadTs("system/create/mask-collection.ts");
-  const store = loadTs("stores/useMaskCollectionStore.ts", {
+function loadStore({ rows = [] } = {}) {
+  const calls = { uploads: [], cloudImages: [], puts: [], deletes: [], encoded: [] };
+  const { useMaskCollectionStore: store } = loadTs("stores/useMaskCollectionStore.ts", {
     zustand: require("zustand"),
     "@/system/create/upscale-mask": masks,
-    "@/system/create/mask-collection": {
-      storedMask: collection.storedMask,
-      loadMaskCollection: async () => [...db.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-      putMaskCollectionEntry: async entry => { db.set(entry.id, entry); },
-      deleteMaskCollectionEntry: async id => { db.delete(id); },
+    "@/system/create/super-resolution": { maskToPng: async (value, width, height) => { calls.encoded.push([[...value.pixels], width, height]); return new Blob(["mask"], { type: "image/png" }); } },
+    "@/system/cloud/client": {
+      uploadFile: async (_blob, name) => { calls.uploads.push(name); return `/api/assets/upload-${calls.uploads.length}`; },
+      cloudImage: async src => { calls.cloudImages.push(src); return src; },
     },
-  }, {
-    crypto: { randomUUID: (() => { let next = 0; return () => `pair-${++next}`; })() },
-    fetch: async src => { fetched.push(src); return new Response(new Blob(["image"], { type: "image/png" })); },
-  });
-  return { store: store.useMaskCollectionStore, db, fetched };
+    "@/system/create/mask-collection": {
+      loadMaskCollection: async () => rows,
+      putMaskCollectionEntry: async entry => { calls.puts.push(entry); },
+      deleteMaskCollectionEntry: async id => { calls.deletes.push(id); },
+    },
+  }, { crypto: { randomUUID: () => "00000000-0000-4000-a000-000000000001" } });
+  return { store, calls };
 }
 
-test("saving a mask stores the image and a detached copy of the mask as one pair", async () => {
-  const { store, db, fetched } = loadStore();
+test("saving a target mask uploads the mask PNG and reuses the shot asset as the pair image", async () => {
+  const { store, calls } = loadStore();
   const target = mask([0, 255, 128]);
   const entry = await store.getState().save({ side: "target", name: "식탁 컷", src: "/api/assets/shot", mask: target });
+  assert.deepEqual(calls.encoded, [[[0, 255, 128], 3, 1]]);
+  assert.deepEqual(calls.uploads, ["식탁 컷_mask.png"]);
+  assert.deepEqual(calls.cloudImages, ["/api/assets/shot"]);
+  assert.equal(calls.puts.length, 1);
+  assert.deepEqual({ ...calls.puts[0] }, { id: "00000000-0000-4000-a000-000000000001", name: "식탁 컷", side: "target", imageUrl: "/api/assets/shot", maskUrl: "/api/assets/upload-1", maskWidth: 3, maskHeight: 1 });
   assert.equal(entry.side, "target");
-  assert.equal(entry.name, "식탁 컷");
-  assert.deepEqual(fetched, ["/api/assets/shot"]);
-  assert.equal(entry.image.type, "image/png");
-  target.pixels[1] = 0;
-  assert.deepEqual([...db.get(entry.id).mask.pixels], [0, 255, 128]);
   assert.equal(store.getState().entries[0], entry);
 });
 
-test("a reference pair keeps the original file without fetching, and empty masks are not saved", async () => {
-  const { store, db, fetched } = loadStore();
-  const original = new Blob(["full"], { type: "image/jpeg" });
-  const entry = await store.getState().save({ side: "reference", name: "ref.jpg", image: original, src: "blob:reduced", mask: mask([255]) });
-  assert.equal(entry.image, original);
-  assert.equal(fetched.length, 0);
+test("a reference pair uploads its original file, and empty masks are not saved", async () => {
+  const { store, calls } = loadStore();
+  const entry = await store.getState().save({ side: "reference", name: "ref.jpg", image: new Blob(["full"]), src: "blob:reduced", mask: mask([255]) });
+  assert.deepEqual(calls.uploads, ["ref.jpg_mask.png", "ref.jpg"]);
+  assert.equal(entry.imageUrl, "/api/assets/upload-2");
+  assert.equal(calls.cloudImages.length, 0);
   assert.equal(await store.getState().save({ side: "reference", name: "x", src: "blob:x", mask: mask([0, 0]) }), null);
   assert.equal(await store.getState().save({ side: "reference", name: "x", src: "blob:x", mask: null }), null);
-  assert.equal(db.size, 1);
+  assert.equal(calls.puts.length, 1);
 });
 
-test("the collection loads newest first and removes entries", async () => {
-  const db = new Map([
-    ["a", { id: "a", createdAt: "2026-12-01T00:00:00Z" }],
-    ["b", { id: "b", createdAt: "2026-12-02T00:00:00Z" }],
-  ]);
-  const { store } = loadStore({ db });
+test("the collection loads from the cloud and removes entries", async () => {
+  const { store, calls } = loadStore({ rows: [{ id: "b" }, { id: "a" }] });
   await store.getState().load();
   assert.equal(store.getState().status, "ready");
   assert.deepEqual(store.getState().entries.map(entry => entry.id), ["b", "a"]);
   await store.getState().remove("b");
   assert.deepEqual(store.getState().entries.map(entry => entry.id), ["a"]);
-  assert.equal(db.has("b"), false);
+  assert.deepEqual(calls.deletes, ["b"]);
 });
