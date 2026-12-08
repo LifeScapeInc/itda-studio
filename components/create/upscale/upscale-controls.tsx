@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import styled from "styled-components";
-import { X } from "lucide-react";
+import { Save, X } from "lucide-react";
 import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
 import { PrimaryIconButton } from "@/components/ui/primary-icon-button";
 import { EditableTitle } from "@/components/ui/editable-title";
 import { EMPTY_UPSCALE_DRAFT, upscaleBlocker, useUpscaleStore } from "@/stores/useUpscaleStore";
 import { maskHasSelection, SELECTION_TOOLS, selectionMode, type MaskBitmap } from "@/system/create/upscale-mask";
 import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
+import { useMaskCollectionStore } from "@/stores/useMaskCollectionStore";
 
 export const UpscaleIcon = styled.span<{ $name: string }>`
   display: inline-block; width: 20px; height: 20px; flex: none; background: currentColor;
@@ -89,7 +90,8 @@ function ColorTolerance({ value, onChange }: { value: number; onChange: (value: 
     : <ToleranceValue type="button" aria-label={`색의 오차 ${value}, 직접 입력`} onClick={() => { setDraft(String(value)); setEditing(true); }}>{value.toFixed(1)}</ToleranceValue>}
   </span><input type="range" aria-label="색의 오차" min="0" max="255" step="1" value={value} style={{ "--tolerance-progress": `${value / 255 * 100}%` } as CSSProperties} onChange={event => onChange(Number(event.target.value))} /></Tolerance>;
 }
-const Masks = styled.div`display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; figure { margin: 0; min-width: 0; } figcaption { margin-bottom: 8px; font-size: 12px; } canvas { display: block; width: 100%; aspect-ratio: 1; background: #000; border-radius: 4px; object-fit: contain; }`;
+const Masks = styled.div`display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; figure { margin: 0; min-width: 0; } figcaption { display: flex; min-height: 28px; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 8px; font-size: 12px; } figcaption > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } canvas { display: block; width: 100%; aspect-ratio: 1; background: #000; border-radius: 4px; object-fit: contain; }`;
+const MaskActions = styled.span`display: flex; flex: none; align-items: center; > button { width: 24px; height: 24px; flex-basis: 24px; } svg { width: 15px; height: 15px; }`;
 const ErrorMessage = styled.p`margin: 0; font-size: 12px; color: var(--color-label-studio-comment);`;
 const Footer = styled.div`display: flex; flex-direction: column; gap: 8px; padding: 16px; margin-top: auto;`;
 const ResultMessage = styled.p`margin: 0; font-size: 12px; line-height: 1.5; color: var(--color-label-studio-comment); overflow-wrap: anywhere;`;
@@ -134,7 +136,7 @@ function referenceId() {
 }
 
 /** Box-filters the mask straight into a preview-sized ImageData instead of allocating a full-resolution one. */
-function MaskPreview({ mask, label }: { mask: MaskBitmap | null; label: string }) {
+export function MaskPreview({ mask, label, actions }: { mask: MaskBitmap | null; label: string; actions?: ReactNode }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -164,7 +166,7 @@ function MaskPreview({ mask, label }: { mask: MaskBitmap | null; label: string }
     }
     context.putImageData(image, Math.floor((size - width) / 2), Math.floor((size - height) / 2));
   }, [mask]);
-  return <figure><figcaption>{label}</figcaption><canvas ref={ref} role="img" aria-label={`${label} 마스크 · ${maskHasSelection(mask) ? "영역 지정 완료" : "영역 미지정"}`} /></figure>;
+  return <figure><figcaption><span>{label}</span>{actions ? <MaskActions>{actions}</MaskActions> : null}</figcaption><canvas ref={ref} role="img" aria-label={`${label} 마스크 · ${maskHasSelection(mask) ? "영역 지정 완료" : "영역 미지정"}`} /></figure>;
 }
 
 export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { sessionKey: string; shotId: string; src: string; title: string; onRename: (title: string) => void }) {
@@ -185,6 +187,8 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
   const setReference = useUpscaleStore(state => state.setReference);
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [maskStatus, setMaskStatus] = useState<{ message: string; error?: boolean } | null>(null);
+  const [savingSide, setSavingSide] = useState<"target" | "reference" | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const ticket = useRef(0);
   useEffect(() => () => { ticket.current++; }, []);
@@ -221,6 +225,27 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
     window.addEventListener("keydown", keydown); window.addEventListener("keyup", keyup); window.addEventListener("blur", reset);
     return () => { window.removeEventListener("keydown", keydown); window.removeEventListener("keyup", keyup); window.removeEventListener("blur", reset); reset(); };
   }, [sessionKey]);
+  async function saveMask(side: "target" | "reference") {
+    const mask = side === "target" ? draft.targetMask : draft.referenceMask;
+    if (side === "reference" && !draft.reference) return;
+    setSavingSide(side);
+    setMaskStatus(null);
+    try {
+      const saved = await useMaskCollectionStore.getState().save(side === "target"
+        ? { side, name: title, src, mask }
+        : { side, name: draft.reference!.name, image: draft.reference!.original, src: draft.reference!.src, mask });
+      setMaskStatus(saved ? { message: `${side === "target" ? "대상" : "참고"} 이미지와 마스크를 마스크 모음에 저장했습니다.` } : { message: "저장할 마스크 영역이 없습니다.", error: true });
+    } catch {
+      setMaskStatus({ message: "마스크를 저장하지 못했습니다.", error: true });
+    } finally {
+      setSavingSide(null);
+    }
+  }
+  const maskActions = (side: "target" | "reference") => {
+    const mask = side === "target" ? draft.targetMask : draft.referenceMask;
+    const ready = maskHasSelection(mask) && (side === "target" || Boolean(draft.reference));
+    return <TooltipIconAction caption={`${side === "target" ? "대상" : "참고"} 이미지와 마스크 저장`} disabled={!ready || savingSide !== null} aria-busy={savingSide === side} onClick={() => { void saveMask(side); }}><Save /></TooltipIconAction>;
+  };
   async function upload(file?: File) {
     if (!file) return;
     const current = ++ticket.current;
@@ -258,7 +283,9 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
           <Checkbox checked={options.antialias} onChange={event => setOptions({ antialias: event.target.checked })}>안티앨리어싱</Checkbox>
         </>}</Options>
       </Section>
-      <Section aria-label="마스크"><h4>마스크</h4><Masks><MaskPreview mask={draft.targetMask} label="대상 이미지" /><MaskPreview mask={draft.referenceMask} label="참고 이미지" /></Masks></Section>
+      <Section aria-label="마스크"><h4>마스크</h4><Masks><MaskPreview mask={draft.targetMask} label="대상 이미지" actions={maskActions("target")} /><MaskPreview mask={draft.referenceMask} label="참고 이미지" actions={maskActions("reference")} /></Masks>
+        {maskStatus ? <ResultMessage role={maskStatus.error ? "alert" : "status"}>{maskStatus.message}</ResultMessage> : null}
+      </Section>
     </>}
     <Footer>
       {result?.status === "error" ? <ResultMessage role="alert">{result.message}</ResultMessage> : null}
