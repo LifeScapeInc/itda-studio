@@ -1,5 +1,13 @@
 import type { GenerationHistorySet, LibraryGenerationShot } from "./generation-library";
 
+/** A dedicated SR history has one result and its recorded source image. */
+export function superResolutionComparison(shots: LibraryGenerationShot[]) {
+  const result = shots.find(shot => shot.metadata?.superResolution?.role === "result");
+  const source = shots.find(shot => shot.metadata?.superResolution?.role === "source");
+  if (!result?.imageUrl || !source?.imageUrl || !shots.every(shot => shot.metadata?.superResolution?.sourceShotId === result.metadata.superResolution?.sourceShotId)) return null;
+  return { source, result };
+}
+
 /** History label of a super-resolution result: `{original}_x{scale}`. */
 export function superResolutionLabel(sourceLabel: string, scale: number): string {
   return `${sourceLabel}_x${scale}`;
@@ -19,8 +27,8 @@ export type SuperResolutionImage = { imageUrl: string; width: number; height: nu
 
 /**
  * A history entry for a super-resolution result, derived from the shot it enhanced.
- * It keeps the source's generation inputs and settings, has no evaluation scores
- * (it is a new image) and no manual review decision.
+ * It keeps the source's generation inputs, settings and evaluation scores,
+ * while starting without a manual review decision.
  */
 export function superResolutionShot({
   id,
@@ -55,6 +63,11 @@ export function superResolutionShot({
     status: "done",
     imageUrl,
     bookmarked: false,
+    ...(result || role === "source" ? {
+      fidelity: source.fidelity,
+      technicalQuality: source.technicalQuality,
+      brandFit: source.brandFit,
+    } : {}),
     // Inputs are kept for the record only: they can be seen in the history but not selected.
     ...(result ? {} : { selectable: false }),
     metadata: {

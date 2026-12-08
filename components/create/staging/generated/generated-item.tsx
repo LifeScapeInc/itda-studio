@@ -14,7 +14,7 @@ const shimmer = keyframes`
   100% { transform: translateX(220%); }
 `;
 
-const Card = styled.button`
+const Card = styled.button<{ $fill?: boolean }>`
   display: flex;
   width: 100%;
   min-width: 0;
@@ -26,6 +26,7 @@ const Card = styled.button`
   color: inherit;
   cursor: pointer;
   text-align: left;
+  ${({ $fill }) => $fill && "height: 100%; min-height: 0;"}
 
   &:disabled {
     cursor: default;
@@ -38,11 +39,13 @@ const Preview = styled.div<{
   $ratio: string;
   $status: GenerationShot["status"];
   $selected: boolean;
+  $fill?: boolean;
 }>`
   position: relative;
   display: grid;
   width: 100%;
   aspect-ratio: ${({ $ratio }) => $ratio};
+  ${({ $fill }) => $fill && "flex: 1; min-height: 0; aspect-ratio: auto;"}
   place-items: center;
   border: 1px ${({ $status }) => (
     $status === "done" ? "solid" : "dashed"
@@ -62,6 +65,7 @@ const Preview = styled.div<{
     ? "2px solid var(--color-main-primary)"
     : "none"};
   overflow: hidden;
+  ${({ $fill }) => $fill && "background: transparent; border: 0;"}
 
   &::after {
     position: absolute;
@@ -212,6 +216,7 @@ export function GeneratedItem({
   onOpenImage,
   onRetry,
   retryDisabled = false,
+  fill = false,
 }: {
   shot: GenerationShot;
   selected: boolean;
@@ -219,6 +224,7 @@ export function GeneratedItem({
   onOpenImage?: (shot: GenerationShot) => void;
   onRetry?: (shotId: string) => void;
   retryDisabled?: boolean;
+  fill?: boolean;
 }) {
   const hasBrand = useCreateStore(state => Boolean(getGenerationBrand(
     state.generationHistory.find(history => history.id === state.activeHistoryId)?.shots.find(item => item.id === shot.id)?.metadata,
@@ -230,6 +236,7 @@ export function GeneratedItem({
   const recordOnly = shot.selectable === false;
   return (
     <Card
+      $fill={fill}
       data-shot-id={shot.id}
       type="button"
       disabled={recordOnly || (shot.status !== "done" && !(shot.status === "error" && onRetry && !retryDisabled))}
@@ -241,6 +248,7 @@ export function GeneratedItem({
       }}
     >
       <Preview
+        $fill={fill}
         $ratio={getAspectRatio(shot.ratio)}
         $selected={selected}
         $status={shot.status}

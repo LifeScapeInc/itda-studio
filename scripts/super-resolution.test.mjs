@@ -9,6 +9,18 @@ const require = createRequire(import.meta.url);
 const host = value => JSON.parse(JSON.stringify(value));
 const png = () => new Blob(["png"], { type: "image/png" });
 
+test("history comparison uses the recorded source and rejects unrelated generation sets", () => {
+  const { superResolutionComparison } = loadTs("system/create/super-resolution-shot.ts");
+  const shot = (role, sourceShotId = "original") => ({ id: role, imageUrl: `/${role}.png`, metadata: { superResolution: { role, sourceShotId } } });
+  const source = shot("source"), result = shot("result");
+  const pair = superResolutionComparison([source, shot("source-mask"), shot("reference"), shot("reference-mask"), result]);
+  assert.equal(pair.source, source);
+  assert.equal(pair.result, result);
+  assert.equal(superResolutionComparison([result]), null);
+  assert.equal(superResolutionComparison([source, shot("result", "another")]), null);
+  assert.equal(superResolutionComparison([source, result, { id: "ordinary", metadata: {} }]), null);
+});
+
 function client(gpuResponse) {
   const calls = [];
   const api = loadTs("system/create/super-resolution.ts", {
@@ -279,6 +291,8 @@ test("an SR history holds source, masks, reference and result; only the result i
   const source = {
     id: "run-a", label: "식탁 컷 1", ratio: "4:5", resolution: "1024×1280", status: "done", imageUrl: "/api/assets/source", bookmarked: true,
     fidelity: { status: "scored", score: 90, modelVersion: "v" },
+    technicalQuality: { status: "scored", score: 82, modelVersion: "v" },
+    brandFit: { status: "scored", score: 75, modelVersion: "v" },
     metadata: { finalPrompt: "p", aiModel: "gpt-image", variationType: "일괄", inputImages: [{ kind: "product", label: "p", imageUrl: "/api/assets/product" }], reviewDecision: { label: "accepted", decidedAt: "x" } },
   };
   const image = (name, width, height) => ({ imageUrl: `/api/assets/${name}`, width, height });
@@ -296,7 +310,11 @@ test("an SR history holds source, masks, reference and result; only the result i
   assert.equal(result.imageUrl, "/api/assets/sr");
   assert.equal(result.resolution, "2048×2560");
   assert.equal(result.bookmarked, false);
-  assert.equal(result.fidelity, undefined);
+  assert.deepEqual(result.fidelity, source.fidelity);
+  assert.deepEqual(result.technicalQuality, source.technicalQuality);
+  assert.deepEqual(result.brandFit, source.brandFit);
+  assert.deepEqual(history.shots[0].fidelity, source.fidelity);
+  assert.equal(history.shots[1].fidelity, undefined);
   assert.equal(result.metadata.reviewDecision, undefined);
   assert.equal(result.metadata.aiModel, "AdaRefSR ref-sr");
   assert.equal(result.metadata.inputImages[0].imageUrl, "/api/assets/product");
@@ -304,6 +322,7 @@ test("an SR history holds source, masks, reference and result; only the result i
   const plain = superResolutionHistory({ id: "h2", projectId: null, source, scale: 2, createdAt: "2026-12-08T00:00:00Z", images: { source: image("source", 1, 1), result: image("sr", 2, 2) } });
   assert.deepEqual(host(plain.shots.map(shot => shot.metadata.superResolution.role)), ["source", "result"]);
   assert.equal(plain.shots[1].metadata.aiModel, "AdaRefSR sr");
+  assert.deepEqual(plain.shots[1].fidelity, source.fidelity);
 });
 
 test("a shown reference SR result is stored as a new five-image history in the source's project", async () => {

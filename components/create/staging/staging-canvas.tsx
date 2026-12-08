@@ -22,6 +22,8 @@ import { downloadSuperResolutionImage } from "@/system/create/download-images";
 import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
 import { EMPTY_UPSCALE_HISTORY, getInvertTarget, upscaleSelection, useUpscaleStore } from "@/stores/useUpscaleStore";
 import { UpscaleStage } from "../upscale/upscale-stage";
+import { UpscaleResultViewer } from "../upscale/upscale-result-viewer";
+import { superResolutionComparison } from "@/system/create/super-resolution-shot";
 
 const Canvas = styled.section`
   display: flex;
@@ -152,6 +154,13 @@ export const StagingCanvas = memo(function StagingCanvas({
   const activeSet = scopedHistory.find(
     (history) => history.id === state.activeHistoryId,
   );
+  const comparison = superResolutionComparison(state.generationShots as LibraryGenerationShot[]);
+  const [compareHistoryId, setCompareHistoryId] = useState<string | null>(null);
+  const comparing = Boolean(comparison && compareHistoryId !== null && compareHistoryId === state.activeHistoryId);
+  const openComparison = comparison ? () => {
+    state.setGenerationPanelTab("evaluation");
+    setCompareHistoryId(state.activeHistoryId);
+  } : undefined;
 
   return (
     <Canvas>
@@ -160,7 +169,7 @@ export const StagingCanvas = memo(function StagingCanvas({
       <Header>
         <HeaderText>
           <h2 className="type-xsmall-body">
-            {resultActive ? "개선 결과" : upscaleActive ? "해상도 개선" : state.generationRequested ? "생성 결과" : "스테이징 캔버스"}
+            {resultActive || comparing ? "개선 결과" : upscaleActive ? "해상도 개선" : state.generationRequested ? "생성 결과" : "스테이징 캔버스"}
           </h2>
         </HeaderText>
         {resultActive && upscale && upscaleResult.status === "done" ? <>
@@ -174,11 +183,12 @@ export const StagingCanvas = memo(function StagingCanvas({
           <TooltipIconAction caption="해상도 개선 닫기" onClick={() => state.setGenerationPanelTab("evaluation")}><X /></TooltipIconAction>
         </> : state.generationRequested ? (
           <GeneratedNavigation
-            detailView={Boolean(focusedShot?.imageUrl)}
+            detailView={Boolean(focusedShot?.imageUrl) || comparing}
             hasActiveHistory={Boolean(activeSet)}
             closeDisabled={false}
-            onClear={focusedShot ? () => setFocusedImage(null) : state.clearStaging}
-            selectedShots={selectedShots}
+            onClear={comparing ? () => setCompareHistoryId(null) : focusedShot ? () => setFocusedImage(null) : state.clearStaging}
+            selectedShots={comparison ? [comparison.result] : selectedShots}
+            onCompare={openComparison}
             shots={state.generationShots as LibraryGenerationShot[]}
             setTitle={activeSet?.title ?? "itda-image-set"}
             onSetBookmarks={state.setBookmarks}
@@ -188,13 +198,14 @@ export const StagingCanvas = memo(function StagingCanvas({
       </Header>
         <CurrentArea onContextMenu={event => {
           if (upscaleActive) return;
-          const id = (event.target as HTMLElement).closest<HTMLElement>("[data-shot-id]")?.dataset.shotId ?? focusedShot?.id;
+          const id = (event.target as HTMLElement).closest<HTMLElement>("[data-shot-id]")?.dataset.shotId ?? (comparing ? comparison?.result.id : focusedShot?.id);
           const shot = state.generationShots.find(item => item.id === id && item.status === "done" && item.imageUrl && item.selectable !== false);
           if (!shot) return;
+          if (comparison && shot.id !== comparison.result.id) { event.preventDefault(); return; }
           event.preventDefault();
           contextMenuRef.current?.open(shot.id, event.clientX, event.clientY);
         }} onClick={event => { if (!upscaleActive && event.target === event.currentTarget) state.selectShot(null); }} onKeyDown={event => { if (!upscaleActive && event.key === "Escape") state.selectShot(null); }}>
-          {upscaleActive && upscale?.shot.imageUrl ? <UpscaleStage key={upscale.key} sessionKey={upscale.key} src={upscale.shot.imageUrl} title={upscale.shot.label} /> : state.generationRequested ? focusedShot?.imageUrl ? (
+          {upscaleActive && upscale?.shot.imageUrl ? <UpscaleStage key={upscale.key} sessionKey={upscale.key} src={upscale.shot.imageUrl} title={upscale.shot.label} /> : comparing && comparison ? <UpscaleResultViewer key={comparison.result.id} original={comparison.source.imageUrl!} result={comparison.result.imageUrl!} title={comparison.result.label} onClose={() => setCompareHistoryId(null)} /> : state.generationRequested ? focusedShot?.imageUrl ? (
             <GeneratedImageViewer key={focusedShot.id} src={focusedShot.imageUrl} alt={`${focusedShot.label} 생성 결과`} onBack={() => setFocusedImage(null)} />
           ) : (
             <GeneratedProgressGrid
@@ -229,11 +240,11 @@ export const StagingCanvas = memo(function StagingCanvas({
           history={scopedHistory}
           projectName={projectName}
           activeHistoryId={state.activeHistoryId}
-          onRestore={id => { setFocusedImage(null); state.restoreHistory(id); }}
+          onRestore={id => { setCompareHistoryId(null); setFocusedImage(null); state.restoreHistory(id); }}
           onDelete={state.deleteHistory}
         />
       </SplitStage>
-      <ResultContextMenuController ref={contextMenuRef} onShowInfo={setMetadataShots} />
+      <ResultContextMenuController ref={contextMenuRef} onShowInfo={setMetadataShots} onCompare={openComparison} />
       {metadataShots.length ? (
         <GeneratedMetadataModal
           shots={metadataShots}

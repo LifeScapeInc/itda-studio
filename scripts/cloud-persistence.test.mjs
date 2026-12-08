@@ -6,7 +6,7 @@ import ts from "typescript";
 
 // Exercise the production save queue with a controllable HTTP boundary. No
 // browser storage or remote database is used by these concurrency tests.
-function library() {
+function library(rows) {
   const seed = { id: "11111111-1111-4111-a111-111111111111", version: 1,
     projectId: null, title: "initial", createdAt: "2026-11-25T00:00:00Z", shots: [] };
   const posts = [];
@@ -17,7 +17,7 @@ function library() {
   const client = {
     portableState: async value => value,
     cloudRequest: async (resource, body) => {
-      if (!body) return [structuredClone(seed)];
+      if (!body) return structuredClone(rows ?? [seed]);
       if (resource === "delete-history") { posts.push({ resource }); return {}; }
       if (block) { const wait = block; block = undefined; await wait; }
       if (fail) { fail = false; throw new Error("offline"); }
@@ -33,12 +33,32 @@ function library() {
   };
   const source = readFileSync(new URL("../system/create/generation-library.ts", import.meta.url), "utf8");
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
-  const module = { exports: {} };
+  const compiledModule = { exports: {} };
   const execute = vm.runInNewContext(`(function(require,module,exports){${outputText}\n})`, { structuredClone });
-  execute(name => { assert.ok(imports[name], `unexpected dependency: ${name}`); return imports[name]; }, module, module.exports);
-  return { api: module.exports, posts, errors, failNext: () => { fail = true; },
+  execute(name => { assert.ok(imports[name], `unexpected dependency: ${name}`); return imports[name]; }, compiledModule, compiledModule.exports);
+  return { api: compiledModule.exports, posts, errors, failNext: () => { fail = true; },
     blockNext: () => { let release; block = new Promise(resolve => { release = resolve; }); return release; } };
 }
+
+test("older SR histories inherit original metrics, including chained results and recorded-source fallback", async () => {
+  const metrics = { fidelity: { status: "scored", score: 91 }, technicalQuality: { status: "scored", score: 84 }, brandFit: { status: "not_applicable" } };
+  const shot = (id, sr, scores = {}) => ({ id, metadata: sr ? { superResolution: sr } : {}, ...scores });
+  const original = shot("original", null, metrics);
+  const first = shot("sr1", { sourceShotId: "original", role: "result" });
+  const second = shot("sr2", { sourceShotId: "sr1", role: "result" });
+  const record = shot("record", { sourceShotId: "deleted", role: "source" }, metrics);
+  const orphan = shot("orphan", { sourceShotId: "deleted", role: "result" });
+  const mask = shot("mask", { sourceShotId: "original", role: "source-mask" });
+  const { api } = library([
+    { id: "a", shots: [original] }, { id: "b", shots: [first, mask] },
+    { id: "c", shots: [second] }, { id: "d", shots: [record, orphan] },
+  ]);
+  const history = await api.loadGenerationHistory();
+  for (const result of [history[1].shots[0], history[2].shots[0], history[3].shots[1]]) {
+    for (const field of Object.keys(metrics)) assert.deepEqual(result[field], metrics[field]);
+  }
+  assert.equal(history[1].shots[1].fidelity, undefined);
+});
 
 test("unchanged histories are not rewritten; subsequent edits advance the acknowledged version", async () => {
   const { api, posts } = library();

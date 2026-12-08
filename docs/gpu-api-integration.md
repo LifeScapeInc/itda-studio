@@ -33,7 +33,7 @@ GPU_JWT_PRIVATE_KEY=<안전한 경로로 전달받은 RSA 개인키 PEM>
 
 브라우저 토큰은 모듈 메모리에만 보관하며 만료 60초 전 갱신한다. 동시 발급 요청을 합치고 GPU 401은 토큰을 갱신하여 한 번만 재시도한다. 발급 API 401은 로그인 화면으로 이동한다. 503은 1초·2초 지연 후 최대 두 번 재시도한다. 네트워크/CORS, 502, 503은 사용자용 메시지로 변환한다. GPU 요청 타임아웃은 각 시도 180초다.
 
-서버의 브랜드 분석 시작·조회와 기존 서버 평가 경로도 같은 서명 함수를 사용한다. 서버 간 요청에는 Origin을 넣지 않는다. 브라우저 CORS는 GPU 담당자가 관리하며 현재 운영 origin은 `https://itda-studio-v2-1.vercel.app`이다. 미리보기 주소는 GPU 서버 허용 목록에 정확한 origin을 추가해야 한다. Studio 토큰 API는 요청한 배포 자체의 origin과 일치하는 요청만 받는다.
+서버의 브랜드 분석 시작·조회와 기존 서버 평가 경로도 같은 서명 함수를 사용한다. 서버 간 요청에는 Origin을 넣지 않는다. 브라우저 CORS는 GPU 담당자가 관리하며 현재 운영 origin은 `https://itda-ai-studio.vercel.app`이다(Vercel 프로젝트 이름 변경 전 주소는 `https://itda-studio-v2-1.vercel.app`). 운영 주소가 바뀌면 GPU Worker 허용 목록에도 새 origin을 추가해야 하며, 빠지면 브라우저의 평가 요청이 CORS preflight에서 차단된다(Worker가 400, `Access-Control-Allow-Origin` 없음). 미리보기 주소도 GPU 서버 허용 목록에 정확한 origin을 추가해야 한다. Studio 토큰 API는 요청한 배포 자체의 origin과 일치하는 요청만 받는다.
 
 ## 평가와 저장 순서
 

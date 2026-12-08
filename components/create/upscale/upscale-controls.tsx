@@ -48,7 +48,11 @@ function Checkbox({ children, ...props }: ComponentProps<"input">) {
   return <Check><input {...props} type="checkbox" />{children}</Check>;
 }
 const Body = styled.div`display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto;`;
-const Heading = styled.h3`margin: 0; padding: 22px 16px 28px; font-size: 14px; font-weight: 500; text-align: center; overflow-wrap: anywhere;`;
+const Heading = styled.h3`
+  display: flex; min-height: 28px; flex-shrink: 0; align-items: center; justify-content: center;
+  margin: 16px 16px 8px; padding: 0 36px;
+  font-size: 14px; font-weight: 500; line-height: 1.4; text-align: center; overflow-wrap: anywhere;
+`;
 const Section = styled.section`
   display: flex; flex-direction: column; gap: 12px; padding: 16px;
   & + & { border-top: 1px solid var(--color-border); }

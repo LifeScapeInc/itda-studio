@@ -70,7 +70,21 @@ export function belongsToProject(history: GenerationHistorySet, projectId: strin
 }
 // Normalize retired free-generation presets when loading or saving older history.
 function normalizeHistory(history: GenerationHistorySet[]): GenerationHistorySet[] {
+    const shotsById = new Map(history.flatMap(set => set.shots.map(shot => [shot.id, shot] as const)));
+    // Older SR histories omitted scores. Resolve their original (including nested SR runs),
+    // falling back to the recorded source when the original history has been deleted.
+    const inheritScores = (shot: LibraryGenerationShot, set: GenerationHistorySet, visited = new Set<string>()): LibraryGenerationShot => {
+        const sr = shot.metadata.superResolution;
+        if (!sr || (sr.role && sr.role !== "result") || visited.has(shot.id)) return shot;
+        visited.add(shot.id);
+        const source = shotsById.get(sr.sourceShotId) ?? set.shots.find(item => item.metadata.superResolution?.role === "source" && item.metadata.superResolution.sourceShotId === sr.sourceShotId);
+        if (!source || visited.has(source.id)) return shot;
+        const sourceSet = history.find(item => item.shots.includes(source)) ?? set;
+        const scored = inheritScores(source, sourceSet, visited);
+        return { ...shot, fidelity: scored.fidelity, technicalQuality: scored.technicalQuality, brandFit: scored.brandFit };
+    };
     return history.map(set => ({ ...set, shots: set.shots.map(shot => {
+            shot = inheritScores(shot, set);
             const settings = shot.metadata.generationSettings;
             return settings?.batchEntries ? { ...shot, metadata: { ...shot.metadata, generationSettings: {
                         ...settings, batchEntries: cloneBatch(settings.batchEntries),

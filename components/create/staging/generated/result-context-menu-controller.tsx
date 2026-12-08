@@ -15,7 +15,8 @@ export type ResultContextMenuHandle = {
 // Keep transient menu state and subscriptions outside the image canvas.
 export const ResultContextMenuController = forwardRef<ResultContextMenuHandle, {
   onShowInfo: (shots: LibraryGenerationShot[]) => void;
-}>(function ResultContextMenuController({ onShowInfo }, ref) {
+  onCompare?: () => void;
+}>(function ResultContextMenuController({ onShowInfo, onCompare }, ref) {
   const [context, setContext] = useState<{ id: string; x: number; y: number } | null>(null);
   const close = useCallback(() => setContext(null), []);
   useImperativeHandle(ref, () => ({ open: (id, x, y) => setContext({ id, x, y }) }), []);
@@ -30,7 +31,7 @@ export const ResultContextMenuController = forwardRef<ResultContextMenuHandle, {
   if (!context || shot?.status !== "done" || !shot.imageUrl) return null;
 
   return <ResultContextMenu x={context.x} y={context.y} bookmarked={shot.bookmarked}
-    canRegenerate={true} canEvaluate={!evaluating} onClose={close}
+    canRegenerate={true} canEvaluate={!evaluating} hideEvaluation={Boolean(shot.metadata?.superResolution)} canCompare={Boolean(onCompare)} onClose={close}
     onAction={action => {
       const state = useCreateStore.getState();
       if (!state.selectedShotIds.includes(shot.id)) state.selectShot(shot.id);
@@ -38,6 +39,7 @@ export const ResultContextMenuController = forwardRef<ResultContextMenuHandle, {
       else if (action === "evaluate") void state.reevaluateShot(shot.id);
       else if (action === "download") downloadGenerationImage(shot);
       else if (action === "bookmark") state.toggleBookmark(shot.id);
+      else if (action === "compare") onCompare?.();
       else onShowInfo([shot]);
     }} />;
 });

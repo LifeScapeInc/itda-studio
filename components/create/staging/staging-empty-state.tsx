@@ -102,7 +102,7 @@ export function StagingEmptyState({
         </MaterialPreview>
       </Materials>
       <p className="type-xsmall-thin">
-        우측에서 콘텐츠 세트 또는 앵글 변주를 선택하세요.
+        우측에서 생성 설정을 진행해주세요.
       </p>
     </Empty>
   );

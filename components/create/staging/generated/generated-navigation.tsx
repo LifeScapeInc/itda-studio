@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Download, Images, Info, X } from "lucide-react";
+import { Bookmark, Download, Images, Info, X, Columns2 } from "lucide-react";
 import { useState } from "react";
 import styled from "styled-components";
 import {
@@ -45,8 +45,10 @@ export function GeneratedNavigation({
   closeDisabled,
   onClear,
   detailView = false,
+  onCompare,
 }: {
   detailView?: boolean;
+  onCompare?: () => void;
   hasActiveHistory: boolean;
   closeDisabled: boolean;
   onClear: () => void;
@@ -77,7 +79,7 @@ export function GeneratedNavigation({
 
   return (
     <Actions>
-      {!detailView && !multiple && downloadableShots.length > 0 && <ActionButton
+      {!onCompare && !detailView && !multiple && downloadableShots.length > 0 && <ActionButton
         type="button"
         caption={downloading ? "다운로드 준비 중" : "전체 다운로드"}
         disabled={downloading}
@@ -117,6 +119,7 @@ export function GeneratedNavigation({
           </ActionButton>
         </>
       ) : null}
+      {onCompare && <ActionButton type="button" caption="원본과 비교하기" onClick={onCompare}><Columns2 size={14} /></ActionButton>}
       {hasActiveHistory && <ActionButton type="button" caption={detailView ? "목록으로 돌아가기" : "보기 닫기"} disabled={closeDisabled && !detailView} onClick={onClear}><X size={14} /></ActionButton>}
       {downloadError && <span role="alert" style={{ fontSize: 12 }}>{downloadError}</span>}
     </Actions>
