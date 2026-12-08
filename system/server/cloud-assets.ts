@@ -102,6 +102,72 @@ export async function storeAsset(bytes: Buffer, mimeType: string, filename: stri
     }
     return assetUrl(id);
 }
+/** Same bounded chunks as segmentation uploads: each request stays below the host's ~4.5 MB body limit. */
+export const ASSET_CHUNK_BYTES = 1024 * 1024;
+const MAX_ASSET_CHUNKS = 25;
+const uploadKey = (workspace: string, id: string, part: number) => `asset-uploads/${workspace}/${id}/${part}`;
+function uploadBucket() {
+    if (!process.env.R2_BUCKET_NAME)
+        throw new CloudError("R2_BUCKET_NAME 환경 변수가 필요합니다.", 503);
+    return process.env.R2_BUCKET_NAME;
+}
+/**
+ * Stores one chunk of a file too large for a single /api/assets request in a temporary R2 key,
+ * like the segmentation upload. finishAssetUpload joins the chunks and stores them with storeAsset.
+ */
+export async function uploadAssetChunk(request: Request) {
+    const id = request.headers.get("x-studio-upload-id") ?? "";
+    const part = Number(request.headers.get("x-studio-chunk"));
+    if (!/^[0-9a-f-]{36}$/.test(id))
+        throw new CloudError("업로드 정보가 올바르지 않습니다.", 400);
+    if (!request.headers.has("x-studio-chunk") || !Number.isInteger(part) || part < 0 || part >= MAX_ASSET_CHUNKS)
+        throw new CloudError("파일 조각 번호가 올바르지 않습니다.", 400);
+    const reader = request.body?.getReader();
+    if (!reader)
+        throw new CloudError("파일이 필요합니다.", 400);
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done)
+                break;
+            length += value.byteLength;
+            if (length > ASSET_CHUNK_BYTES) {
+                await reader.cancel();
+                throw new CloudError("파일 조각이 너무 큽니다.", 413);
+            }
+            chunks.push(value);
+        }
+    }
+    finally {
+        reader.releaseLock();
+    }
+    if (!length)
+        throw new CloudError("빈 파일은 저장할 수 없습니다.", 400);
+    await r2Request("PUT", uploadBucket(), uploadKey(cloudConfig().workspace, id, part), Buffer.concat(chunks), "application/octet-stream");
+}
+/** Joins the uploaded chunks, stores the file through storeAsset and removes the temporary chunks. */
+export async function finishAssetUpload({ id, parts, type, name }: { id: string; parts: number; type: string; name: string }) {
+    const { workspace } = cloudConfig();
+    const bucket = uploadBucket();
+    try {
+        const chunks: Buffer[] = [];
+        let total = 0;
+        for (let part = 0; part < parts; part++) {
+            const bytes = Buffer.from(await (await r2Request("GET", bucket, uploadKey(workspace, id, part))).arrayBuffer());
+            total += bytes.length;
+            if (bytes.length > ASSET_CHUNK_BYTES || total > MAX_ASSET_CHUNKS * ASSET_CHUNK_BYTES)
+                throw new CloudError("파일은 25MB 이하여야 합니다.", 413);
+            chunks.push(bytes);
+        }
+        return await storeAsset(Buffer.concat(chunks), type, name);
+    }
+    finally {
+        // Remove every possible chunk, on success and on failure alike.
+        await Promise.all(Array.from({ length: MAX_ASSET_CHUNKS }, (_, part) => r2Request("DELETE", bucket, uploadKey(workspace, id, part)).catch(() => undefined)));
+    }
+}
 export async function persistImage(source: string) {
     const id = assetId(source);
     if (id) {

@@ -217,6 +217,8 @@ erDiagram
 
 파일 저장 순서는 pending 자산 등록 → R2 PUT → HEAD로 크기 확인 → ready 전환이다. 실패하면 failed로 표시한다. Supabase와 R2 전체를 하나의 DB 트랜잭션으로 묶지는 않는다.
 
+배포 호스트는 약 4.5MB를 넘는 요청 본문을 거절(413)하므로, 4MB를 넘는 파일은 평가 준비 이미지 업로드와 같은 방식으로 1MB 조각(최대 25개)씩 `PUT /api/assets/uploads`로 보낸다. 서버는 조각을 R2의 `asset-uploads/{workspace_id}/{upload_id}/{part}` 임시 키에 두었다가 `POST /api/assets/uploads`에서 합쳐 위와 같은 순서로 저장하고, 성공·실패와 관계없이 임시 조각을 지운다.
+
 브라우저는 `/api/assets/{asset_id}`로 조회한다. 서버가 세션과 자산의 워크스페이스를 확인하고 비공개 R2 파일을 스트리밍한다. DB에는 bucket/object_key와 안정된 자산 참조를 보관하며, 현재 앱은 공개 버킷이나 만료되는 서명 URL을 영구 이미지 주소로 쓰지 않는다.
 
 ## 스키마와 현재 앱 구현의 차이

@@ -7,10 +7,37 @@ export async function cloudRequest<T>(resource: string, body?: unknown, method =
     return data as T;
 }
 const fileUploads = new WeakMap<Blob, Promise<string>>();
+/** Must match ASSET_CHUNK_BYTES on the server; keeps each request below the host's ~4.5 MB body limit. */
+const UPLOAD_CHUNK_BYTES = 1024 * 1024;
+/** Files over this go up in chunks (stored in R2 and joined on the server), like segmentation uploads. */
+export const CHUNKED_UPLOAD_BYTES = 4 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 25 * UPLOAD_CHUNK_BYTES;
+async function uploadInChunks(file: Blob, name: string): Promise<string> {
+    if (file.size > MAX_UPLOAD_BYTES)
+        throw new Error("파일은 25MB 이하여야 합니다.");
+    const id = crypto.randomUUID();
+    const parts = Math.ceil(file.size / UPLOAD_CHUNK_BYTES);
+    for (let part = 0; part < parts; part++) {
+        const response = await fetch("/api/assets/uploads", {
+            method: "PUT",
+            headers: { "Content-Type": "application/octet-stream", "x-studio-upload-id": id, "x-studio-chunk": String(part) },
+            body: file.slice(part * UPLOAD_CHUNK_BYTES, (part + 1) * UPLOAD_CHUNK_BYTES),
+        });
+        if (!response.ok)
+            throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error || "파일 업로드에 실패했습니다.");
+    }
+    const response = await fetch("/api/assets/uploads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, parts, type: file.type, name }) });
+    const data = await response.json().catch(() => ({})) as { url?: string; error?: string };
+    if (!response.ok || !data.url)
+        throw new Error(data.error || "파일 업로드에 실패했습니다.");
+    return data.url;
+}
 export async function uploadFile(file: Blob, name = "image.webp"): Promise<string> {
     if (fileUploads.has(file))
         return fileUploads.get(file)!;
     const task = (async () => {
+        if (file.size > CHUNKED_UPLOAD_BYTES)
+            return uploadInChunks(file, name);
         const form = new FormData();
         form.append("file", file, name);
         const response = await fetch("/api/assets", { method: "POST", body: form });
