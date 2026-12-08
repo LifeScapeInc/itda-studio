@@ -226,13 +226,15 @@ export function GeneratedItem({
   const score = getOverallScore(shot, hasBrand);
   const evaluating = useCreateStore(state => state.reevaluatingIds.includes(shot.id) || state.pendingEvaluationIds.includes(shot.id));
   const scoreLabel = score === undefined ? "-" : score.toFixed(1);
+  // SR inputs and masks are kept for the record: visible, but not selectable and not scored.
+  const recordOnly = shot.selectable === false;
   return (
     <Card
       data-shot-id={shot.id}
       type="button"
-      disabled={shot.status !== "done" && !(shot.status === "error" && onRetry && !retryDisabled)}
+      disabled={recordOnly || (shot.status !== "done" && !(shot.status === "error" && onRetry && !retryDisabled))}
       aria-pressed={selected}
-      aria-label={`${shot.label}${shot.status === "error" ? " 다시 생성" : shot.status === "done" ? " 선택" : ""}`}
+      aria-label={`${shot.label}${recordOnly ? "" : shot.status === "error" ? " 다시 생성" : shot.status === "done" ? " 선택" : ""}`}
       onClick={event => shot.status === "error" ? onRetry?.(shot.id) : onSelect?.(shot.id, { shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey })}
       onDoubleClick={() => {
         if (shot.status === "done" && shot.imageUrl) onOpenImage?.(shot);
@@ -260,7 +262,7 @@ export function GeneratedItem({
             <Bookmark size={15} fill="currentColor" />
           </BookmarkBadge>
         ) : null}
-        {shot.status === "done" && shot.imageUrl ? (
+        {shot.status === "done" && shot.imageUrl && !recordOnly ? (
           <ScoreBadge aria-label={evaluating ? "평가 중" : score === undefined ? "종합 점수 미측정" : `종합 점수 ${scoreLabel}점`} aria-busy={evaluating}>
             {evaluating ? <LoaderCircle size={13} className="animate-spin" /> : scoreLabel}
           </ScoreBadge>

@@ -78,8 +78,8 @@ export type LibrarySlice = {
   setBookmarks: (shotIds: string[], bookmarked: boolean) => void;
   /** Sets or clears (null) a reviewer's manual accept/reject label. */
   setReviewDecision: (shotId: string, decision: "accepted" | "rejected" | null) => void;
-  /** Inserts a shot right after `sourceShotId` in the history that contains it, and saves that history. */
-  addDerivedShot: (sourceShotId: string, shot: LibraryGenerationShot) => boolean;
+  /** Adds a new history (newest first), records it on its project and saves it. */
+  addHistory: (history: GenerationHistorySet) => void;
 };
 
 /** Shot selection on the staging canvas. */

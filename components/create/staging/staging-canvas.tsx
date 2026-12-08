@@ -189,7 +189,7 @@ export const StagingCanvas = memo(function StagingCanvas({
         <CurrentArea onContextMenu={event => {
           if (upscaleActive) return;
           const id = (event.target as HTMLElement).closest<HTMLElement>("[data-shot-id]")?.dataset.shotId ?? focusedShot?.id;
-          const shot = state.generationShots.find(item => item.id === id && item.status === "done" && item.imageUrl);
+          const shot = state.generationShots.find(item => item.id === id && item.status === "done" && item.imageUrl && item.selectable !== false);
           if (!shot) return;
           event.preventDefault();
           contextMenuRef.current?.open(shot.id, event.clientX, event.clientY);

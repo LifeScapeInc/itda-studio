@@ -5,6 +5,8 @@ import { loadTs } from "./lib/load-ts.mjs";
 import { upscaleStoreDeps } from "./lib/upscale-store-deps.mjs";
 
 const require = createRequire(import.meta.url);
+/** Copies values made inside the vm realm so deepEqual compares plain host arrays. */
+const host = value => JSON.parse(JSON.stringify(value));
 const png = () => new Blob(["png"], { type: "image/png" });
 
 function client(gpuResponse) {
@@ -272,46 +274,75 @@ test("timeouts and cancels surface as Korean messages", () => {
   assert.equal(superResolutionErrorMessage("x"), "해상도를 개선하지 못했습니다.");
 });
 
-test("an SR history entry is named {original}_x{scale} and drops scores and review decisions", () => {
-  const { superResolutionShot } = loadTs("system/create/super-resolution-shot.ts");
+test("an SR history holds source, masks, reference and result; only the result is selectable", () => {
+  const { superResolutionHistory } = loadTs("system/create/super-resolution-shot.ts");
   const source = {
     id: "run-a", label: "식탁 컷 1", ratio: "4:5", resolution: "1024×1280", status: "done", imageUrl: "/api/assets/source", bookmarked: true,
     fidelity: { status: "scored", score: 90, modelVersion: "v" },
-    metadata: { finalPrompt: "p", variationType: "일괄", inputImages: [{ kind: "product", label: "p", imageUrl: "/api/assets/product" }], reviewDecision: { label: "accepted", decidedAt: "x" } },
+    metadata: { finalPrompt: "p", aiModel: "gpt-image", variationType: "일괄", inputImages: [{ kind: "product", label: "p", imageUrl: "/api/assets/product" }], reviewDecision: { label: "accepted", decidedAt: "x" } },
   };
-  const shot = superResolutionShot({ id: "run-a-sr-1", source, imageUrl: "/api/assets/sr", scale: 2, width: 2048, height: 2560, withReference: true, createdAt: "2026-12-07T00:00:00Z" });
-  assert.equal(shot.label, "식탁 컷 1_x2");
-  assert.equal(shot.imageUrl, "/api/assets/sr");
-  assert.equal(shot.resolution, "2048×2560");
-  assert.equal(shot.bookmarked, false);
-  assert.equal(shot.fidelity, undefined);
-  assert.equal(shot.metadata.reviewDecision, undefined);
-  assert.equal(shot.metadata.inputImages[0].imageUrl, "/api/assets/product");
-  assert.deepEqual({ ...shot.metadata.superResolution }, { sourceShotId: "run-a", scale: 2, withReference: true });
+  const image = (name, width, height) => ({ imageUrl: `/api/assets/${name}`, width, height });
+  const history = superResolutionHistory({
+    id: "h-sr", projectId: "p", source, scale: 2, createdAt: "2026-12-08T00:00:00Z",
+    images: { source: image("source", 1024, 1280), sourceMask: image("mask", 1024, 1280), reference: image("ref", 800, 600), referenceMask: image("ref-mask", 800, 600), result: image("sr", 2048, 2560) },
+  });
+  assert.equal(history.title, "식탁 컷 1_x2");
+  assert.equal(history.projectId, "p");
+  assert.deepEqual(host(history.shots.map(shot => shot.label)), ["원본 이미지", "원본 마스크", "참고 이미지", "참고 마스크", "식탁 컷 1_x2"]);
+  assert.deepEqual(host(history.shots.map(shot => shot.selectable === false)), [true, true, true, true, false]);
+  assert.deepEqual(host(history.shots.map(shot => shot.metadata.superResolution.role)), ["source", "source-mask", "reference", "reference-mask", "result"]);
+  assert.equal(history.shots[2].ratio, "original");
+  const result = history.shots[4];
+  assert.equal(result.imageUrl, "/api/assets/sr");
+  assert.equal(result.resolution, "2048×2560");
+  assert.equal(result.bookmarked, false);
+  assert.equal(result.fidelity, undefined);
+  assert.equal(result.metadata.reviewDecision, undefined);
+  assert.equal(result.metadata.aiModel, "AdaRefSR ref-sr");
+  assert.equal(result.metadata.inputImages[0].imageUrl, "/api/assets/product");
+
+  const plain = superResolutionHistory({ id: "h2", projectId: null, source, scale: 2, createdAt: "2026-12-08T00:00:00Z", images: { source: image("source", 1, 1), result: image("sr", 2, 2) } });
+  assert.deepEqual(host(plain.shots.map(shot => shot.metadata.superResolution.role)), ["source", "result"]);
+  assert.equal(plain.shots[1].metadata.aiModel, "AdaRefSR sr");
 });
 
-test("a shown SR result is uploaded and inserted right after its source shot", async () => {
+test("a shown reference SR result is stored as a new five-image history in the source's project", async () => {
   const added = [];
   const uploads = [];
+  const mask = { width: 2, height: 2, pixels: new Uint8Array([255, 0, 0, 0]) };
+  const reference = new Blob(["ref"], { type: "image/png" });
   const source = { id: "run-a", label: "컷", ratio: "1:1", resolution: "1024×1024", status: "done", imageUrl: "/api/assets/source", bookmarked: false, metadata: { finalPrompt: "p" } };
   const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", { ...upscaleStoreDeps({
-    "@/system/cloud/client": { uploadFile: async (_blob, name) => { uploads.push(name); return "/api/assets/sr"; } },
-    "@/stores/useCreateStore": { useCreateStore: { getState: () => ({ generationHistory: [{ id: "h", shots: [source] }], addDerivedShot: (id, shot) => { added.push([id, shot]); return true; } }) } },
+    "@/system/cloud/client": { uploadFile: async (_blob, name) => { uploads.push(name); return `/api/assets/${uploads.length}`; } },
+    "@/stores/useCreateStore": { useCreateStore: { getState: () => ({ generationHistory: [{ id: "h", projectId: "project", shots: [source] }], addHistory: history => { added.push(history); } }) } },
   }),
     zustand: require("zustand"),
-    "@/system/create/upscale-mask": { invertMask: () => null, maskHasSelection: () => false },
-    "@/system/create/super-resolution": { SUPER_RESOLUTION_SCALE: 2, superResolutionErrorMessage: e => e.message, requestSuperResolution: async () => png() },
-  }, { URL: { createObjectURL: () => "blob:result", revokeObjectURL() {} }, createImageBitmap: async () => ({ width: 2048, height: 2048, close() {} }), AbortController });
+    "@/system/create/upscale-mask": { invertMask: () => null, maskHasSelection: value => Boolean(value) },
+    "@/system/create/super-resolution": {
+      SUPER_RESOLUTION_SCALE: 2, superResolutionErrorMessage: e => e.message,
+      requestReferenceSuperResolution: async () => png(),
+      maskToPng: async (_mask, width, height) => new Blob([`${width}x${height}`], { type: "image/png" }),
+    },
+  }, {
+    URL: { createObjectURL: () => "blob:result", revokeObjectURL() {} },
+    createImageBitmap: async () => ({ width: 1024, height: 1024, close() {} }),
+    fetch: async () => new Response(png()),
+    crypto: { randomUUID: () => "00000000-0000-4000-a000-000000000001" },
+    AbortController,
+  });
+  store.setState({ drafts: { session: { useReference: true, reference: { id: "r", src: "blob:ref", name: "ref.png", original: reference }, target: null, targetMask: mask, referenceMask: mask } } });
   await store.getState().runSuperResolution("session", "/api/assets/source", false, "run-a");
-  assert.deepEqual(uploads, ["컷_x2.png"]);
   assert.equal(added.length, 1);
-  assert.equal(added[0][0], "run-a");
-  assert.equal(added[0][1].label, "컷_x2");
-  assert.equal(added[0][1].imageUrl, "/api/assets/sr");
-  assert.equal(added[0][1].resolution, "2048×2048");
+  const [history] = added;
+  assert.equal(history.id, "00000000-0000-4000-a000-000000000001");
+  assert.equal(history.projectId, "project");
+  assert.equal(history.title, "컷_x2");
+  assert.deepEqual(host(history.shots.map(shot => shot.imageUrl)), ["/api/assets/source", "/api/assets/1", "/api/assets/2", "/api/assets/3", "/api/assets/4"]);
+  assert.deepEqual(host(uploads), ["컷_x2_source-mask.png", "ref.png", "컷_x2_reference-mask.png", "컷_x2.png"]);
+  assert.deepEqual(host(history.shots.map(shot => shot.selectable !== false)), [false, false, false, false, true]);
 });
 
-test("addDerivedShot inserts after the source in its history and mirrors the visible staging list", async () => {
+test("addHistory prepends a new history and saves it without touching the source history", async () => {
   const saves = [];
   const { useCreateStore: store } = await import("./lib/load-create-store.mjs").then(({ loadCreateStore }) => loadCreateStore({
     zustand: require("zustand"),
@@ -319,14 +350,33 @@ test("addDerivedShot inserts after the source in its history and mirrors the vis
     "@/system/create/generation-batch": { newMake: () => ({ id: "initial", kind: "make", quantity: 1 }), cloneBatch: value => value },
   }));
   const shot = id => ({ id, label: id, status: "done", imageUrl: `/api/assets/${id}`, metadata: {} });
-  const history = { id: "h", shots: [shot("a"), shot("b")] };
-  store.setState({ generationHistory: [history, { id: "other", shots: [shot("z")] }], activeHistoryId: "h", generationShots: history.shots });
-  assert.equal(store.getState().addDerivedShot("a", shot("a_x2")), true);
-  assert.equal(store.getState().generationHistory[0].shots.map(s => s.id).join(","), "a,a_x2,b");
-  assert.equal(store.getState().generationShots.map(s => s.id).join(","), "a,a_x2,b");
-  assert.equal(store.getState().generationHistory[1].shots.map(s => s.id).join(","), "z");
+  const source = { id: "h", shots: [shot("a"), shot("b")] };
+  store.setState({ generationHistory: [source], activeHistoryId: "h", generationShots: source.shots });
+  store.getState().addHistory({ id: "sr", projectId: null, createdAt: "x", title: "a_x2", shots: [shot("sr-source"), shot("sr-result")] });
+  assert.deepEqual(host(store.getState().generationHistory.map(history => history.id)), ["sr", "h"]);
+  assert.equal(store.getState().generationHistory[1], source);
+  assert.equal(store.getState().generationShots, source.shots);
   assert.equal(saves.length, 1);
-  assert.equal(store.getState().addDerivedShot("missing", shot("x")), false);
+  store.getState().addHistory({ id: "sr", projectId: null, createdAt: "x", title: "dup", shots: [] });
+  assert.equal(store.getState().generationHistory.length, 2);
+});
+
+test("record-only SR inputs cannot be selected or reviewed", async () => {
+  const { useCreateStore: store } = await import("./lib/load-create-store.mjs").then(({ loadCreateStore }) => loadCreateStore({
+    zustand: require("zustand"),
+    "@/system/create/generation-library": { saveGenerationHistory: async () => {} },
+    "@/system/create/generation-batch": { newMake: () => ({ id: "initial", kind: "make", quantity: 1 }), cloneBatch: value => value },
+  }));
+  const shots = [
+    { id: "source", status: "done", imageUrl: "/api/assets/s", selectable: false, metadata: {} },
+    { id: "result", status: "done", imageUrl: "/api/assets/r", metadata: {} },
+  ];
+  store.setState({ generationShots: shots });
+  store.getState().selectShot("source");
+  assert.deepEqual(host(store.getState().selectedShotIds), []);
+  store.getState().selectShot("result");
+  store.getState().selectShot("source", { shiftKey: true });
+  assert.deepEqual(host(store.getState().selectedShotIds), ["result"]);
 });
 
 test("an imported target pair replaces the shot image for ref-sr and is undone as one edit", async () => {

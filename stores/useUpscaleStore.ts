@@ -3,31 +3,69 @@
 import { create } from "zustand";
 import type { CreateStore } from "@/stores/create/create-store-types";
 import { invertMask, maskHasSelection, type MaskBitmap, type SelectionMode, type SelectionTool } from "@/system/create/upscale-mask";
-import { requestReferenceSuperResolution, requestSuperResolution, SUPER_RESOLUTION_SCALE, superResolutionErrorMessage } from "@/system/create/super-resolution";
-import { superResolutionLabel, superResolutionShot } from "@/system/create/super-resolution-shot";
+import { maskToPng, requestReferenceSuperResolution, requestSuperResolution, SUPER_RESOLUTION_SCALE, superResolutionErrorMessage } from "@/system/create/super-resolution";
+import { superResolutionHistory, superResolutionLabel, type SuperResolutionImage } from "@/system/create/super-resolution-shot";
 import { uploadFile } from "@/system/cloud/client";
 import { reportCloudError } from "@/stores/useCloudSyncStore";
 import { useCreateStore } from "@/stores/useCreateStore";
 
 const MOCK_RESULT_SRC = "/assets/sr_mockup.png";
 
+async function fetchImage(src: string): Promise<Blob> {
+  const response = await fetch(src, { credentials: "same-origin" });
+  if (!response.ok) throw new Error("해상도 개선 히스토리에 저장할 이미지를 불러오지 못했습니다.");
+  return response.blob();
+}
+
+/** Measures an image and stores it as an asset; an existing `/api/assets/...` URL is reused instead of uploading again. */
+async function storedImage(blob: Blob, name: string, url?: string): Promise<SuperResolutionImage> {
+  const bitmap = await createImageBitmap(blob);
+  const size = { width: bitmap.width, height: bitmap.height };
+  bitmap.close();
+  const imageUrl = url && /^\/api\/assets\//.test(url) ? url : await uploadFile(blob, name);
+  return { imageUrl, ...size };
+}
+
 /**
- * Stores a shown SR result as an asset and adds it right after its source shot in the same history,
- * named `{original}_x{scale}`. The asset URL keeps the history image valid after the result's object URL is released.
+ * Stores a shown SR run as its own new history, independent of the history the source shot belongs to:
+ * source image and mask, reference image and mask, and the result (source and result only without a reference).
+ * Every image is stored as an asset so the history stays valid after the editor's object URLs are released.
  */
-async function addResultToHistory(sourceShotId: string, image: Blob, scale: number, withReference: boolean) {
-  const source = useCreateStore.getState().generationHistory
-    .flatMap(history => history.shots)
-    .find(shot => shot.id === sourceShotId);
-  if (!source) return;
+async function addRunToHistory({ sourceShotId, imageUrl, draft, result, scale }: {
+  sourceShotId: string;
+  imageUrl: string;
+  draft: UpscaleDraft;
+  result: Blob;
+  scale: number;
+}) {
+  const sourceHistory = useCreateStore.getState().generationHistory.find(history => history.shots.some(shot => shot.id === sourceShotId));
+  const source = sourceHistory?.shots.find(shot => shot.id === sourceShotId);
+  if (!sourceHistory || !source) return;
   try {
-    const bitmap = await createImageBitmap(image);
-    const size = { width: bitmap.width, height: bitmap.height };
-    bitmap.close();
-    const imageUrl = await uploadFile(image, `${superResolutionLabel(source.label, scale)}.png`);
-    const id = `${sourceShotId}-sr-${globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)}`;
-    useCreateStore.getState().addDerivedShot(sourceShotId, superResolutionShot({
-      id, source, imageUrl, scale, withReference, createdAt: new Date().toISOString(), ...size,
+    const label = superResolutionLabel(source.label, scale);
+    const withReference = draft.useReference && draft.reference && draft.targetMask && draft.referenceMask
+      ? { target: draft.target, reference: draft.reference, targetMask: draft.targetMask, referenceMask: draft.referenceMask }
+      : null;
+    // Sequential: each full-size image and mask canvas is released before the next one is made.
+    const target = withReference?.target;
+    const sourceImage = target
+      ? await storedImage(target.original ?? await fetchImage(target.src), target.name)
+      : await storedImage(await fetchImage(imageUrl), `${source.label}.png`, imageUrl);
+    const images: Parameters<typeof superResolutionHistory>[0]["images"] = { source: sourceImage, result: sourceImage };
+    if (withReference) {
+      const { reference, targetMask, referenceMask } = withReference;
+      images.sourceMask = await storedImage(await maskToPng(targetMask, sourceImage.width, sourceImage.height), `${label}_source-mask.png`);
+      images.reference = await storedImage(reference.original ?? await fetchImage(reference.src), reference.name);
+      images.referenceMask = await storedImage(await maskToPng(referenceMask, images.reference.width, images.reference.height), `${label}_reference-mask.png`);
+    }
+    images.result = await storedImage(result, `${label}.png`);
+    useCreateStore.getState().addHistory(superResolutionHistory({
+      id: crypto.randomUUID(),
+      projectId: sourceHistory.projectId ?? null,
+      source,
+      scale,
+      createdAt: new Date().toISOString(),
+      images,
     }));
   } catch (error) {
     reportCloudError(error);
@@ -186,7 +224,7 @@ type UpscaleStore = {
   clearSelection: (key: string) => void;
   results: Record<string, UpscaleResult>;
   /** Runs existing SR, or displays the mock asset without an endpoint call. */
-  /** When `sourceShotId` is given, a shown result is also added to that shot's history as `{label}_x{scale}`. */
+  /** When `sourceShotId` is given, a shown result is also saved as a new history of its inputs and result, titled `{label}_x{scale}`. */
   runSuperResolution: (key: string, imageUrl: string, mockMode?: boolean, sourceShotId?: string) => Promise<void>;
   /** Aborts the request in flight for this session and clears its running state. */
   cancelSuperResolution: (key: string) => void;
@@ -322,7 +360,7 @@ export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
       set(state => ({ results: { ...state.results, [key]: { status: "done", run, src: MOCK_RESULT_SRC, open: true, scale: SUPER_RESOLUTION_SCALE } } }));
       if (sourceShotId) {
         const mock = await fetch(MOCK_RESULT_SRC).then(response => response.blob()).catch(() => null);
-        if (mock) await addResultToHistory(sourceShotId, mock, SUPER_RESOLUTION_SCALE, draft.useReference);
+        if (mock) await addRunToHistory({ sourceShotId, imageUrl, draft, result: mock, scale: SUPER_RESOLUTION_SCALE });
       }
       return;
     }
@@ -357,9 +395,9 @@ export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
       return;
     }
     set(state => ({ results: { ...state.results, [key]: result } }));
-    // Only a result that is actually shown is added to the source shot's history.
+    // Only a result that is actually shown gets its own history.
     if (result.status === "done" && image && sourceShotId) {
-      await addResultToHistory(sourceShotId, image, result.scale, draft.useReference);
+      await addRunToHistory({ sourceShotId, imageUrl, draft, result: image, scale: result.scale });
     }
   },
 }));

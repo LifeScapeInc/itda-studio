@@ -49,6 +49,8 @@ export type GenerationImageMetadata = {
         sourceShotId: string;
         scale: number;
         withReference: boolean;
+        /** Which image of the SR run this is; only "result" is selectable. */
+        role?: "source" | "source-mask" | "reference" | "reference-mask" | "result";
     };
 };
 export type LibraryGenerationShot = GenerationShot & {

@@ -14,6 +14,7 @@ import {
   type GenerationHistorySet,
 } from "@/system/create/generation-library";
 import type { GenerationShot } from "@/system/create/generation-shots";
+import { useProjectStore } from "@/stores/useProjectStore";
 import { cancelCategoryRequest } from "./create-runtime";
 import type { CreateSlice, LibrarySlice } from "./create-store-types";
 
@@ -185,21 +186,12 @@ export const createLibrarySlice: CreateSlice<LibrarySlice> = (set, get) => ({
     set({ generationHistory, generationShots: get().generationShots.map(decide) });
     saveInBackground(generationHistory);
   },
-  addDerivedShot: (sourceShotId, shot) => {
-    const history = get().generationHistory.find(item => item.shots.some(image => image.id === sourceShotId));
-    if (!history) return false;
-    const insert = <T extends GenerationShot>(shots: T[]): T[] => {
-      const index = shots.findIndex(image => image.id === sourceShotId);
-      return index < 0 ? shots : [...shots.slice(0, index + 1), shot as unknown as T, ...shots.slice(index + 1)];
-    };
-    const generationHistory = get().generationHistory.map(item => (
-      item.id === history.id ? { ...item, shots: insert(item.shots) } : item
-    ));
-    // Mirror into the staging canvas only while that history is the one being shown.
-    const showing = get().activeHistoryId === history.id;
-    set({ generationHistory, ...(showing ? { generationShots: insert(get().generationShots) } : {}) });
+  addHistory: (history) => {
+    if (get().generationHistory.some(item => item.id === history.id)) return;
+    const generationHistory = [history, ...get().generationHistory];
+    set({ generationHistory });
+    if (history.projectId) useProjectStore.getState().recordGenerationSet(history.projectId, history.id, history.createdAt);
     saveInBackground(generationHistory);
-    return true;
   },
   toggleBookmark: (shotId) => {
     set((state) => {

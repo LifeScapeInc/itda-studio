@@ -9,7 +9,7 @@ export function upscaleStoreDeps(overrides = {}) {
     "@/system/create/super-resolution-shot": loadTs("system/create/super-resolution-shot.ts"),
     "@/system/cloud/client": { uploadFile: async () => "/api/assets/00000000-0000-4000-a000-000000000000" },
     "@/stores/useCloudSyncStore": { reportCloudError() {} },
-    "@/stores/useCreateStore": { useCreateStore: { getState: () => ({ generationHistory: [], addDerivedShot: () => false }) } },
+    "@/stores/useCreateStore": { useCreateStore: { getState: () => ({ generationHistory: [], addHistory() {} }) } },
     ...overrides,
   };
 }

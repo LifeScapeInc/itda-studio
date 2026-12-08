@@ -5,7 +5,7 @@ export const createStagingSlice: CreateSlice<StagingSlice> = (set) => ({
   selectShot: (id, modifiers = {}) => set(state => {
     if (!id) return emptySelection();
     const order = state.generationShots
-      .filter(shot => shot.status === "done" && shot.imageUrl)
+      .filter(shot => shot.status === "done" && shot.imageUrl && shot.selectable !== false)
       .map(shot => shot.id);
     if (!order.includes(id)) return {};
 

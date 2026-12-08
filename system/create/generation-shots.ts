@@ -29,6 +29,8 @@ export type GenerationShot = {
   brandFit?: MetricEvaluation;
   technicalQuality?: MetricEvaluation;
   error?: string;
+  /** false for images kept only for the record (SR inputs and masks): shown, but never selected. */
+  selectable?: boolean;
 };
 
 type ShotDefinition = Omit<GenerationShot, "status">;

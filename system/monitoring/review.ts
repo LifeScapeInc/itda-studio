@@ -71,7 +71,7 @@ export function reviewItem(
 /** Every finished generated image, newest history first. */
 export function collectMonitoringItems(histories: GenerationHistorySet[]): MonitoringItem[] {
   return histories.flatMap(history => history.shots
-    .filter(shot => shot.status === "done" && shot.imageUrl)
+    .filter(shot => shot.status === "done" && shot.imageUrl && shot.selectable !== false)
     .map(shot => reviewItem(shot, history.id, history.projectId ?? null)));
 }
 

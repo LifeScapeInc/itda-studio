@@ -83,8 +83,10 @@ export function ItemHistory({
   onContextMenu: (event: MouseEvent<HTMLDivElement>) => void;
 }) {
   const renameHistory = useCreateStore(s => s.renameHistory);
+  // Selectable images (an SR history's result) come before its record-only inputs.
   const previewShots = historySet.shots
     .filter((shot) => shot.imageUrl)
+    .sort((a, b) => Number(a.selectable === false) - Number(b.selectable === false))
     .slice(0, 3);
 
   return (
