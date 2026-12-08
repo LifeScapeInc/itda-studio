@@ -117,6 +117,8 @@ export async function requestSuperResolution(imageUrl: string, cancel?: AbortSig
 
 export type ReferenceSuperResolutionInput = {
   targetUrl: string;
+  /** A target imported from the mask collection at its original size; preferred over `targetUrl`. */
+  targetFile?: Blob;
   /** The editor copy of the reference, used only when the original file cannot be sent. */
   referenceUrl: string;
   /** The uploaded reference at its original size; preferred over `referenceUrl`. */
@@ -142,12 +144,12 @@ async function referenceBlob(referenceUrl: string, referenceFile: Blob | undefin
  * not the square preview or the editor's reduced mask resolution.
  */
 export async function requestReferenceSuperResolution(
-  { targetUrl, referenceUrl, referenceFile, targetMask, referenceMask }: ReferenceSuperResolutionInput,
+  { targetUrl, targetFile, referenceUrl, referenceFile, targetMask, referenceMask }: ReferenceSuperResolutionInput,
   cancel?: AbortSignal,
 ): Promise<Blob> {
   const signal = requestSignal(cancel);
   const [target, reference] = await Promise.all([
-    imageBlob(targetUrl, signal),
+    referenceBlob(targetUrl, targetFile, signal),
     referenceBlob(referenceUrl, referenceFile, signal),
   ]);
   const [targetSize, referenceSize] = await Promise.all([imageSize(target), imageSize(reference)]);

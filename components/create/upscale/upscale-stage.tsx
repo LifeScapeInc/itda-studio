@@ -22,7 +22,9 @@ export function UpscaleStage({ sessionKey, src, title }: { sessionKey: string; s
   const back = useCallback(() => setTab("evaluation"), [setTab]);
   const changeTarget = useCallback((mask: MaskBitmap | null) => setMask(sessionKey, "target", mask), [setMask, sessionKey]);
   const changeReference = useCallback((mask: MaskBitmap | null) => setMask(sessionKey, "reference", mask), [setMask, sessionKey]);
-  if (result?.status === "done" && result.open) return <UpscaleResultViewer key={result.run} original={src} result={result.src} title={title} onClose={() => useUpscaleStore.getState().closeResult(sessionKey)} />;
+  // A target imported from the mask collection replaces the selected shot in reference mode.
+  const targetSrc = draft.useReference && draft.target ? draft.target.src : src;
+  if (result?.status === "done" && result.open) return <UpscaleResultViewer key={result.run} original={targetSrc} result={result.src} title={title} onClose={() => useUpscaleStore.getState().closeResult(sessionKey)} />;
   if (!draft.useReference) {
     return <GeneratedImageViewer
       key={sessionKey}
@@ -32,7 +34,7 @@ export function UpscaleStage({ sessionKey, src, title }: { sessionKey: string; s
     />;
   }
   return <Images>
-    <UpscaleImageEditor key={`${sessionKey}:target`} sessionKey={sessionKey} src={src} label="대상 이미지" side="target" mask={draft.targetMask} options={options} editable onChange={changeTarget} />
+    <UpscaleImageEditor key={`${sessionKey}:target:${draft.target?.id ?? "shot"}`} sessionKey={sessionKey} src={targetSrc} label="대상 이미지" side="target" mask={draft.targetMask} options={options} editable onChange={changeTarget} />
     {draft.reference && <UpscaleImageEditor key={draft.reference.id} sessionKey={sessionKey} src={draft.reference.src} label="참고 이미지" side="reference" mask={draft.referenceMask} options={options} editable onChange={changeReference} />}
   </Images>;
 }

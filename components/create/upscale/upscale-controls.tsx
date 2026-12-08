@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import styled from "styled-components";
-import { Save, X } from "lucide-react";
+import { FolderOpen, Save, X } from "lucide-react";
 import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
 import { PrimaryIconButton } from "@/components/ui/primary-icon-button";
 import { EditableTitle } from "@/components/ui/editable-title";
 import { EMPTY_UPSCALE_DRAFT, upscaleBlocker, useUpscaleStore } from "@/stores/useUpscaleStore";
-import { maskHasSelection, SELECTION_TOOLS, selectionMode, type MaskBitmap } from "@/system/create/upscale-mask";
+import { maskHasSelection, SELECTION_TOOLS, selectionMode, withMaskBounds, type MaskBitmap } from "@/system/create/upscale-mask";
+import type { MaskCollectionEntry } from "@/system/create/mask-collection";
 import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
 import { useMaskCollectionStore } from "@/stores/useMaskCollectionStore";
+import { MaskCollectionModal } from "./mask-collection-modal";
 
 export const UpscaleIcon = styled.span<{ $name: string }>`
   display: inline-block; width: 20px; height: 20px; flex: none; background: currentColor;
@@ -112,7 +114,7 @@ const PREVIEW_SIZE = 148;
 const REFERENCE_MAX_EDGE = 2048;
 
 /** Decodes once, shrinks to REFERENCE_MAX_EDGE on the long side, and returns a Blob for an object URL (never a data URL). */
-async function prepareReferenceImage(file: File): Promise<Blob> {
+async function prepareReferenceImage(file: Blob): Promise<Blob> {
   const bitmap = await createImageBitmap(file);
   try {
     const scale = Math.min(1, REFERENCE_MAX_EDGE / Math.max(bitmap.width, bitmap.height));
@@ -187,8 +189,11 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
   const setReference = useUpscaleStore(state => state.setReference);
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [maskStatus, setMaskStatus] = useState<{ message: string; error?: boolean } | null>(null);
   const [savingSide, setSavingSide] = useState<"target" | "reference" | null>(null);
+  const [collectionSide, setCollectionSide] = useState<"target" | "reference" | null>(null);
+  const closeCollection = useCallback(() => setCollectionSide(null), []);
   const input = useRef<HTMLInputElement>(null);
   const ticket = useRef(0);
   useEffect(() => () => { ticket.current++; }, []);
@@ -231,8 +236,9 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
     setSavingSide(side);
     setMaskStatus(null);
     try {
+      const target = draft.target;
       const saved = await useMaskCollectionStore.getState().save(side === "target"
-        ? { side, name: title, src, mask }
+        ? target ? { side, name: target.name, image: target.original, src: target.src, mask } : { side, name: title, src, mask }
         : { side, name: draft.reference!.name, image: draft.reference!.original, src: draft.reference!.src, mask });
       setMaskStatus(saved ? { message: `${side === "target" ? "대상" : "참고"} 이미지와 마스크를 마스크 모음에 저장했습니다.` } : { message: "저장할 마스크 영역이 없습니다.", error: true });
     } catch {
@@ -244,8 +250,26 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
   const maskActions = (side: "target" | "reference") => {
     const mask = side === "target" ? draft.targetMask : draft.referenceMask;
     const ready = maskHasSelection(mask) && (side === "target" || Boolean(draft.reference));
-    return <TooltipIconAction caption={`${side === "target" ? "대상" : "참고"} 이미지와 마스크 저장`} disabled={!ready || savingSide !== null} aria-busy={savingSide === side} onClick={() => { void saveMask(side); }}><Save /></TooltipIconAction>;
+    return <><TooltipIconAction caption={`마스크 모음에서 ${side === "target" ? "대상" : "참고"} 이미지와 마스크 가져오기`} disabled={importing} onClick={() => setCollectionSide(side)}><FolderOpen /></TooltipIconAction><TooltipIconAction caption={`${side === "target" ? "대상" : "참고"} 이미지와 마스크 저장`} disabled={!ready || savingSide !== null} aria-busy={savingSide === side} onClick={() => { void saveMask(side); }}><Save /></TooltipIconAction></>;
   };
+  async function importPair(side: "target" | "reference", entry: MaskCollectionEntry) {
+    setCollectionSide(null);
+    setMaskStatus(null);
+    setImporting(true);
+    const current = ++ticket.current;
+    try {
+      // Same reduced editor copy as an uploaded reference; SR still sends the stored original.
+      const blob = await prepareReferenceImage(entry.image);
+      if (ticket.current !== current) return;
+      const mask = withMaskBounds({ width: entry.mask.width, height: entry.mask.height, pixels: new Uint8Array(entry.mask.pixels) });
+      useUpscaleStore.getState().importMaskPair(sessionKey, side, { id: referenceId(), src: URL.createObjectURL(blob), name: entry.name, original: entry.image }, mask);
+      setMaskStatus({ message: `${side === "target" ? "대상" : "참고"} 이미지와 마스크를 '${entry.name}'(으)로 교체했습니다.` });
+    } catch {
+      if (ticket.current === current) setMaskStatus({ message: "저장된 이미지를 열지 못했습니다.", error: true });
+    } finally {
+      if (ticket.current === current) setImporting(false);
+    }
+  }
   async function upload(file?: File) {
     if (!file) return;
     const current = ++ticket.current;
@@ -284,6 +308,7 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
         </>}</Options>
       </Section>
       <Section aria-label="마스크"><h4>마스크</h4><Masks><MaskPreview mask={draft.targetMask} label="대상 이미지" actions={maskActions("target")} /><MaskPreview mask={draft.referenceMask} label="참고 이미지" actions={maskActions("reference")} /></Masks>
+        {collectionSide ? <MaskCollectionModal title={collectionSide === "target" ? "대상 이미지" : "참고 이미지"} onClose={closeCollection} onSelect={entry => { void importPair(collectionSide, entry); }} /> : null}
         {maskStatus ? <ResultMessage role={maskStatus.error ? "alert" : "status"}>{maskStatus.message}</ResultMessage> : null}
       </Section>
     </>}
@@ -294,7 +319,7 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
       {result?.status === "done" && !result.open ? <SecondaryAction type="button" onClick={() => useUpscaleStore.getState().openResult(sessionKey)}>마지막 개선 결과 보기</SecondaryAction> : null}
       {running ? <SecondaryAction type="button" onClick={() => useUpscaleStore.getState().cancelSuperResolution(sessionKey)}>해상도 개선 취소</SecondaryAction> : null}
       {/* Same primary button as 생성하기 / 다시 생성 / 재평가, including its hover and disabled states. */}
-      <PrimaryIconButton type="button" fullWidth height={42} labelClassName="type-xsmall-body" aria-busy={running} disabled={uploading || running || Boolean(blocker)} onClick={improve}>
+      <PrimaryIconButton type="button" fullWidth height={42} labelClassName="type-xsmall-body" aria-busy={running} disabled={uploading || importing || running || Boolean(blocker)} onClick={improve}>
         {running ? "해상도 개선 중..." : "해상도 개선"}
       </PrimaryIconButton>
     </Footer>

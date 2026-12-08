@@ -40,6 +40,9 @@ export type UpscaleResult =
   | { status: "done"; run: number; src: string; open: boolean; scale: number }
   | { status: "error"; run: number; message: string };
 
+/** An image opened in the editor: `src` is an object URL (possibly reduced), `original` the full-size file. */
+export type UpscaleImage = { id: string; src: string; name: string; original?: Blob };
+
 export type UpscaleDraft = {
   useReference: boolean;
   /** src is an object URL owned by this store; it is revoked once no draft or history entry references it. */
@@ -47,7 +50,12 @@ export type UpscaleDraft = {
    * `src` may be a reduced copy for editing performance. `original` is the uploaded file at full size;
    * ref-sr sends it, with the reference mask scaled to its dimensions.
    */
-  reference: { id: string; src: string; name: string; original?: Blob } | null;
+  reference: UpscaleImage | null;
+  /**
+   * Replaces the selected shot as the SR target in reference mode, set by importing a pair from the mask collection.
+   * null means the selected shot's own image.
+   */
+  target: UpscaleImage | null;
   targetMask: MaskBitmap | null;
   referenceMask: MaskBitmap | null;
 };
@@ -61,7 +69,7 @@ export type SelectionOptions = {
   tolerance: number;
 };
 export const EMPTY_UPSCALE_DRAFT: UpscaleDraft = {
-  useReference: false, reference: null, targetMask: null, referenceMask: null,
+  useReference: false, reference: null, target: null, targetMask: null, referenceMask: null,
 };
 type EditHistory = { past: UpscaleDraft[]; future: UpscaleDraft[] };
 export const EMPTY_UPSCALE_HISTORY: EditHistory = { past: [], future: [] };
@@ -173,6 +181,8 @@ type UpscaleStore = {
   setUseReference: (key: string, useReference: boolean) => void;
   setReference: (key: string, reference: UpscaleDraft["reference"]) => void;
   setMask: (key: string, side: "target" | "reference", mask: MaskBitmap | null) => void;
+  /** Replaces one side's image and mask with a pair from the mask collection, as one undoable edit. */
+  importMaskPair: (key: string, side: "target" | "reference", image: UpscaleImage, mask: MaskBitmap) => void;
   clearSelection: (key: string) => void;
   results: Record<string, UpscaleResult>;
   /** Runs existing SR, or displays the mock asset without an endpoint call. */
@@ -202,7 +212,8 @@ export function getInvertTarget(state: Pick<UpscaleStore, "drafts" | "imageSizes
   const mask = side === "reference" ? draft.referenceMask : draft.targetMask;
   const size = state.imageSizes[key]?.[side];
   if (mask) return { side, mask, width: mask.width, height: mask.height };
-  if (!size || (side === "reference" && size.src !== draft.reference?.src)) return null;
+  const src = side === "reference" ? draft.reference?.src : draft.target?.src;
+  if (!size || (src !== undefined && size.src !== src) || (side === "reference" && !src)) return null;
   return { side, mask: null, width: size.width, height: size.height };
 }
 
@@ -276,6 +287,10 @@ export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
   })),
   setReference: (key, reference) => set(state => editDraft(state, key, { reference, referenceMask: null })),
   setMask: (key, side, mask) => set(state => editDraft(state, key, { [side === "target" ? "targetMask" : "referenceMask"]: mask })),
+  importMaskPair: (key, side, image, mask) => set(state => ({
+    ...editDraft(state, key, side === "target" ? { target: image, targetMask: mask } : { reference: image, referenceMask: mask }),
+    historyRevision: state.historyRevision + 1,
+  })),
   clearSelection: key => set(state => {
     const referenceActive = state.activeSide === "reference" && state.drafts[key]?.reference;
     const update = editDraft(state, key, { [referenceActive ? "referenceMask" : "targetMask"]: null });
@@ -300,6 +315,8 @@ export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
     // Snapshot the draft at the click: later edits do not change the request in flight.
     const draft = get().drafts[key] ?? EMPTY_UPSCALE_DRAFT;
     if (!canPrepareUpscale(draft)) return;
+    // An imported target pair replaces the selected shot's image in reference mode.
+    const target = draft.useReference ? draft.target : null;
     const run = ++resultRun;
     if (mockMode) {
       set(state => ({ results: { ...state.results, [key]: { status: "done", run, src: MOCK_RESULT_SRC, open: true, scale: SUPER_RESOLUTION_SCALE } } }));
@@ -318,7 +335,8 @@ export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
       // With a reference, all four inputs go to ref-sr; canPrepareUpscale guarantees the reference and both masks.
       const blob = draft.useReference && draft.reference && draft.targetMask && draft.referenceMask
         ? await requestReferenceSuperResolution({
-          targetUrl: imageUrl,
+          targetUrl: target?.src ?? imageUrl,
+          targetFile: target?.original,
           referenceUrl: draft.reference.src,
           referenceFile: draft.reference.original,
           targetMask: draft.targetMask,
@@ -348,7 +366,9 @@ export const useUpscaleStore = create<UpscaleStore>((set, get) => ({
 
 function referenceUrls(state: Pick<UpscaleStore, "drafts" | "histories">) {
   const urls = new Set<string>();
-  const add = (draft: UpscaleDraft) => { if (draft.reference?.src.startsWith("blob:")) urls.add(draft.reference.src); };
+  const add = (draft: UpscaleDraft) => {
+    for (const image of [draft.reference, draft.target]) if (image?.src.startsWith("blob:")) urls.add(image.src);
+  };
   for (const draft of Object.values(state.drafts)) add(draft);
   for (const history of Object.values(state.histories)) { history.past.forEach(add); history.future.forEach(add); }
   return urls;

@@ -328,3 +328,44 @@ test("addDerivedShot inserts after the source in its history and mirrors the vis
   assert.equal(saves.length, 1);
   assert.equal(store.getState().addDerivedShot("missing", shot("x")), false);
 });
+
+test("an imported target pair replaces the shot image for ref-sr and is undone as one edit", async () => {
+  const seen = [];
+  const mask = { width: 2, height: 2, pixels: new Uint8Array([255, 0, 0, 0]) };
+  const imported = { width: 2, height: 2, pixels: new Uint8Array([0, 255, 0, 0]) };
+  const original = new Blob(["full"], { type: "image/png" });
+  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", { ...upscaleStoreDeps(),
+    zustand: require("zustand"),
+    "@/system/create/upscale-mask": { invertMask: () => null, maskHasSelection: value => Boolean(value) },
+    "@/system/create/super-resolution": {
+      SUPER_RESOLUTION_SCALE: 2,
+      requestSuperResolution: async () => { seen.push("sr"); return png(); },
+      requestReferenceSuperResolution: async input => { seen.push(input); return png(); },
+    },
+  }, { URL: { createObjectURL: () => "blob:result", revokeObjectURL() {} } });
+  store.setState({ drafts: { shot: { useReference: true, reference: { id: "r", src: "blob:ref", name: "ref.png" }, target: null, targetMask: mask, referenceMask: mask } } });
+  store.getState().importMaskPair("shot", "target", { id: "t", src: "blob:imported", name: "saved.png", original }, imported);
+  assert.equal(store.getState().drafts.shot.target.src, "blob:imported");
+  assert.equal(store.getState().drafts.shot.targetMask, imported);
+  await store.getState().runSuperResolution("shot", "/api/assets/target");
+  assert.equal(seen[0].targetUrl, "blob:imported");
+  assert.equal(seen[0].targetFile, original);
+  assert.equal(seen[0].targetMask, imported);
+  store.getState().undo("shot");
+  assert.equal(store.getState().drafts.shot.target, null);
+  assert.equal(store.getState().drafts.shot.targetMask, mask);
+});
+
+test("importing a reference pair replaces the reference image and its mask", () => {
+  const { useUpscaleStore: store } = loadTs("stores/useUpscaleStore.ts", { ...upscaleStoreDeps(),
+    zustand: require("zustand"),
+    "@/system/create/upscale-mask": { invertMask: () => null, maskHasSelection: value => Boolean(value) },
+    "@/system/create/super-resolution": { SUPER_RESOLUTION_SCALE: 2 },
+  }, { URL: { createObjectURL: () => "blob:x", revokeObjectURL() {} } });
+  const mask = { width: 1, height: 1, pixels: new Uint8Array([255]) };
+  store.getState().importMaskPair("shot", "reference", { id: "r2", src: "blob:saved-ref", name: "saved-ref.png" }, mask);
+  const draft = store.getState().drafts.shot;
+  assert.equal(draft.reference.src, "blob:saved-ref");
+  assert.equal(draft.referenceMask, mask);
+  assert.equal(draft.target, null);
+});
