@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import Image, { type ImageProps } from "next/image";
+import Image, { type ImageLoader, type ImageProps } from "next/image";
 import { LoaderCircle } from "lucide-react";
 import styled, { keyframes } from "styled-components";
+import { assetImageUrl, isAssetImagePath, staticImageUrl } from "@/system/images/image-widths";
+import staticThumbnails from "@/system/images/static-thumbnails.json";
 
 const rotate = keyframes`
   from {
@@ -69,6 +71,24 @@ function getSourceKey(src: ImageProps["src"]): string {
   return src.default.src;
 }
 
+const staticWidths: Record<string, number> = staticThumbnails;
+// Stable loader identities keep next/image from recomputing props on every render.
+const assetLoader: ImageLoader = ({ src, width }) => assetImageUrl(src, width);
+const staticLoader: ImageLoader = ({ src, width }) => staticImageUrl(src, width, staticWidths[src]);
+
+/**
+ * Picks a loader that serves a resized image for each srcset width, without Next's optimizer:
+ * - `/api/assets/{id}`: the asset route resizes on `?w=` (Next's optimizer cannot send the session cookie).
+ * - static images in the thumbnail manifest: pre-generated `_thumbs/*.webp` files.
+ * Other sources (data:, blob:, SVG icons) keep the caller's settings.
+ */
+function resizingLoader(src: ImageProps["src"]): ImageLoader | undefined {
+  if (typeof src !== "string") return undefined;
+  if (isAssetImagePath(src)) return assetLoader;
+  if (src in staticWidths) return staticLoader;
+  return undefined;
+}
+
 export function LoadingImage({
   src,
   alt,
@@ -77,8 +97,9 @@ export function LoadingImage({
   showPlaceholder = true,
   ...props
 }: LoadingImageProps) {
+  const loader = resizingLoader(src);
   // Authenticated asset routes cannot be fetched by Next's cookie-less optimizer.
-  const privateAsset=typeof src === "string" && src.startsWith("/api/assets/");
+  const privateAsset = typeof src === "string" && src.startsWith("/api/assets/");
   const sourceKey = getSourceKey(src);
   const [result, setResult] = useState<{
     sourceKey: string;
@@ -102,7 +123,9 @@ export function LoadingImage({
       </Placeholder>}
       <ContentImage
         {...props}
-        unoptimized={props.unoptimized||privateAsset}
+        {...(loader
+          ? { loader, unoptimized: false }
+          : { unoptimized: props.unoptimized || privateAsset })}
         src={src}
         alt={alt}
         $visible={status === "loaded"}
