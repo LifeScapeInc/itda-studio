@@ -460,3 +460,40 @@ test("the chosen scale is sent to the GPU and recorded on the result", async () 
   await store.getState().runSuperResolution("shot", "/api/assets/target", true);
   assert.equal(store.getState().results.shot.scale, 4);
 });
+
+test("on the empty staging canvas the uploaded product image is the SR source and its run is saved to the project", async () => {
+  const histories = [];
+  const requested = [];
+  const { useUpscaleStore: store, upscaleSelection } = loadTs("stores/useUpscaleStore.ts", { ...upscaleStoreDeps({
+    "@/stores/useCreateStore": { useCreateStore: { getState: () => ({ generationHistory: [], addHistory: history => { histories.push(history); } }) } },
+  }),
+    zustand: require("zustand"),
+    "@/system/create/upscale-mask": { invertMask: () => null, maskHasSelection: () => false },
+    "@/system/create/super-resolution": { SUPER_RESOLUTION_SCALE: 2, superResolutionErrorMessage: e => e.message, maskToPng: async () => png(), requestSuperResolution: async url => { requested.push(url); return png(); } },
+  }, {
+    URL: { createObjectURL: () => "blob:result", revokeObjectURL() {} },
+    createImageBitmap: async () => ({ width: 1200, height: 900, close() {} }),
+    fetch: async () => new Response(png()),
+    AbortController,
+    crypto: globalThis.crypto,
+  });
+  const base = { selectedShotIds: [], selectedShotId: null, generationShots: [], workspaceProjectId: "project-1", activeHistoryId: null, productCategory: "식탁", generationRequested: false };
+  assert.equal(upscaleSelection({ ...base, productImage: null }), null);
+  // A generation on screen, or a selection, keeps the tab on generated shots.
+  assert.equal(upscaleSelection({ ...base, productImage: "/api/assets/upload", generationRequested: true }), null);
+  const selection = upscaleSelection({ ...base, productImage: "/api/assets/upload" });
+  assert.equal(selection.uploaded, true);
+  assert.equal(selection.shot.imageUrl, "/api/assets/upload");
+  assert.equal(selection.shot.label, "내 제품 이미지");
+  // Same upload → the same cached stand-in (stable for store subscriptions).
+  assert.equal(upscaleSelection({ ...base, productImage: "/api/assets/upload" }).shot, selection.shot);
+
+  await store.getState().runSuperResolution(selection.key, selection.shot.imageUrl, false, selection.shot.id);
+  assert.equal(requested.join(","), "/api/assets/upload");
+  assert.equal(store.getState().results[selection.key].status, "done");
+  assert.equal(histories.length, 1);
+  assert.equal(histories[0].projectId, "project-1");
+  assert.equal(histories[0].title, "내 제품 이미지_x2");
+  assert.equal(histories[0].shots.map(s => s.metadata.superResolution.role).join(","), "source,result");
+  assert.equal(histories[0].shots[0].imageUrl, "/api/assets/upload");
+});

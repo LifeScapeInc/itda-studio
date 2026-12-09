@@ -89,11 +89,12 @@ export const StagingCanvas = memo(function StagingCanvas({
 }) {
   const state = useCreateStore();
   const mockMode = useAppSettingsStore(s => s.mockMode);
-  const { selectedShotIds, selectedShotId, generationShots, workspaceProjectId, activeHistoryId } = state;
+  const { selectedShotIds, selectedShotId, generationShots, workspaceProjectId, activeHistoryId, productImage, productCategory, generationRequested } = state;
   // StagingCanvas subscribes to the whole create store; only recompute the session key when its inputs change.
+  // Without a selected result, the empty staging canvas offers the uploaded product image instead.
   const upscale = useMemo(
-    () => upscaleSelection({ selectedShotIds, selectedShotId, generationShots, workspaceProjectId, activeHistoryId }),
-    [selectedShotIds, selectedShotId, generationShots, workspaceProjectId, activeHistoryId],
+    () => upscaleSelection({ selectedShotIds, selectedShotId, generationShots, workspaceProjectId, activeHistoryId, productImage, productCategory, generationRequested }),
+    [selectedShotIds, selectedShotId, generationShots, workspaceProjectId, activeHistoryId, productImage, productCategory, generationRequested],
   );
   const upscaleActive = state.generationPanelTab === "upscale" && Boolean(upscale);
   const upscaleResult = useUpscaleStore(s => s.results[upscale?.key ?? ""]);
