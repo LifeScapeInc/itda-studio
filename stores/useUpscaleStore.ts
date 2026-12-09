@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import type { CreateStore } from "@/stores/create/create-store-types";
+import type { LibraryGenerationShot } from "@/system/create/generation-library";
 import { invertMask, maskHasSelection, type MaskBitmap, type SelectionMode, type SelectionTool } from "@/system/create/upscale-mask";
 import { maskToPng, requestReferenceSuperResolution, requestSuperResolution, SUPER_RESOLUTION_SCALE, superResolutionErrorMessage, type SuperResolutionScale } from "@/system/create/super-resolution";
 import { superResolutionHistory, superResolutionLabel, type SuperResolutionImage } from "@/system/create/super-resolution-shot";
@@ -39,8 +40,11 @@ async function addRunToHistory({ sourceShotId, imageUrl, draft, result, scale }:
   scale: number;
 }) {
   const sourceHistory = useCreateStore.getState().generationHistory.find(history => history.shots.some(shot => shot.id === sourceShotId));
-  const source = sourceHistory?.shots.find(shot => shot.id === sourceShotId);
-  if (!sourceHistory || !source) return;
+  // An uploaded product image has no history of its own; its stand-in shot records the project it came from.
+  const uploaded = sourceHistory ? null : getUploadedSource(sourceShotId);
+  const source = sourceHistory?.shots.find(shot => shot.id === sourceShotId) ?? uploaded?.shot;
+  if (!source) return;
+  const projectId = sourceHistory ? sourceHistory.projectId ?? null : uploaded?.projectId ?? null;
   try {
     const label = superResolutionLabel(source.label, scale);
     const withReference = draft.useReference && draft.reference && draft.targetMask && draft.referenceMask
@@ -61,7 +65,7 @@ async function addRunToHistory({ sourceShotId, imageUrl, draft, result, scale }:
     images.result = await storedImage(result, `${label}.png`);
     useCreateStore.getState().addHistory(superResolutionHistory({
       id: crypto.randomUUID(),
-      projectId: sourceHistory.projectId ?? null,
+      projectId,
       source,
       scale,
       createdAt: new Date().toISOString(),
@@ -176,11 +180,49 @@ function imageHash(url: string) {
   return hash;
 }
 
-export function upscaleSelection(state: Pick<CreateStore, "selectedShotIds" | "selectedShotId" | "generationShots" | "workspaceProjectId" | "activeHistoryId">) {
+export const UPLOADED_SOURCE_PREFIX = "upload-";
+export const UPLOADED_SOURCE_LABEL = "내 제품 이미지";
+
+/**
+ * Stand-in shots for the uploaded product image, cached per image so the selection stays referentially
+ * stable for store subscriptions. They are never added to a history; SR runs record them as their source.
+ */
+const uploadedSources = new Map<string, { shot: LibraryGenerationShot; projectId: string | null }>();
+function uploadedSource(imageUrl: string, productCategory: string, projectId: string | null) {
+  const id = `${UPLOADED_SOURCE_PREFIX}${imageHash(imageUrl).toString(36)}-${imageUrl.length.toString(36)}`;
+  const cached = uploadedSources.get(id);
+  if (cached && cached.shot.imageUrl === imageUrl && cached.projectId === projectId
+    && cached.shot.metadata.productCategory === productCategory) return cached.shot;
+  const shot: LibraryGenerationShot = {
+    id, label: UPLOADED_SOURCE_LABEL, ratio: "original", resolution: "", status: "done", imageUrl, bookmarked: false,
+    metadata: {
+      productCategory, finalPrompt: "", generatedAt: "", aiModel: "업로드", variationType: UPLOADED_SOURCE_LABEL,
+      quality: "", editMode: "", light: "", mood: "", props: [], additionalDirection: "없음", imageSize: "",
+      inputImages: [{ kind: "product", label: UPLOADED_SOURCE_LABEL, imageUrl }],
+    },
+  };
+  if (uploadedSources.size >= 8) uploadedSources.delete(uploadedSources.keys().next().value!);
+  uploadedSources.set(id, { shot, projectId });
+  return shot;
+}
+/** The uploaded-image source an SR run started from, with the project it was uploaded in. */
+export function getUploadedSource(id: string) {
+  return uploadedSources.get(id) ?? null;
+}
+
+/**
+ * What the 해상도 개선 tab works on: the one selected generated shot, or, on the empty staging canvas
+ * (no generation shown, nothing selected), the uploaded product image as `lq_image`.
+ */
+export function upscaleSelection(state: Pick<CreateStore, "selectedShotIds" | "selectedShotId" | "generationShots" | "workspaceProjectId" | "activeHistoryId" | "productImage" | "productCategory" | "generationRequested">) {
+  if (state.selectedShotIds.length === 0 && !state.generationRequested && state.productImage) {
+    const shot = uploadedSource(state.productImage, state.productCategory, state.workspaceProjectId);
+    return { shot, uploaded: true, key: JSON.stringify([state.workspaceProjectId, "upload", shot.id]) };
+  }
   if (state.selectedShotIds.length !== 1) return null;
   const shot = state.generationShots.find(item => item.id === state.selectedShotId && item.id === state.selectedShotIds[0] && item.status === "done" && item.imageUrl);
   if (!shot?.imageUrl) return null;
-  return { shot, key: JSON.stringify([state.workspaceProjectId, state.activeHistoryId, shot.id, shot.imageUrl.length, imageHash(shot.imageUrl)]) };
+  return { shot, uploaded: false, key: JSON.stringify([state.workspaceProjectId, state.activeHistoryId, shot.id, shot.imageUrl.length, imageHash(shot.imageUrl)]) };
 }
 
 export function canPrepareUpscale(draft: UpscaleDraft) {
