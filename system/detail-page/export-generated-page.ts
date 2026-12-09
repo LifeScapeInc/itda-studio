@@ -1,5 +1,3 @@
-import { toCanvas } from "html-to-image";
-
 export type DetailPageExportFormat = "png" | "webp";
 
 async function waitForImages(root: HTMLElement): Promise<void> {
@@ -39,6 +37,8 @@ export async function exportGeneratedDetailPage(
   const height = pageElement.scrollHeight;
   if (!width || !height) throw new Error("내보낼 상세페이지 영역이 비어 있습니다.");
 
+  // Loaded on export only, so html-to-image stays out of the editor's initial bundle.
+  const { toCanvas } = await import("html-to-image");
   const canvas = await toCanvas(pageElement, {
     width,
     height,
