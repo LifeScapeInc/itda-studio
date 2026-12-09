@@ -2,6 +2,7 @@ import type {
   PlanningGenerationResponse,
   RequestDocument,
 } from "@/system/detail-page/detail-page-types";
+import { resolveCloudFile } from "@/system/cloud/client";
 import { useTokenUsageStore } from "@/stores/useTokenUsageStore";
 import { detailPlanningUsageContext } from "@/system/usage/token-usage-context";
 
@@ -31,7 +32,7 @@ export async function generatePlanning(
 ): Promise<PlanningGenerationResponse> {
   const form = new FormData();
   if (input.requestDocument) {
-    form.append("request_document", input.requestDocument.file);
+    form.append("request_document", await resolveCloudFile(input.requestDocument.file));
   }
   if (input.furnitureImage) {
     form.append("furniture_image", input.furnitureImage);

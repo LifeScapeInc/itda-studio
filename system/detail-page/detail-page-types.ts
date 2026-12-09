@@ -1,3 +1,4 @@
+import type { CloudFileRef } from "@/system/cloud/client";
 export type DetailPageStep = "planning" | "draft" | "editor";
 
 export type DetailTileKind = "image" | "info";
@@ -66,7 +67,8 @@ export type PlanningCandidate = {
 };
 
 export type RequestDocument = {
-  file: File;
+  /** A restored document stays a CloudFileRef until planning needs its bytes. */
+  file: File | CloudFileRef;
   name: string;
   size: number;
   type: string;

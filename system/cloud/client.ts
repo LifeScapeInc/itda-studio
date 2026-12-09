@@ -72,6 +72,9 @@ export async function cloudImage(source: string) {
 export async function portableState(value: unknown): Promise<unknown> {
     if (value instanceof File)
         return { __cloudFile: true, name: value.name, type: value.type, size: value.size, url: await uploadFile(value, value.name) };
+    // Already stored: keep the reference without downloading or uploading it again.
+    if (value instanceof CloudFileRef)
+        return { __cloudFile: true, name: value.name, type: value.type, size: value.size, url: value.url };
     if (typeof value === "string")
         return cloudImage(value);
     if (Array.isArray(value))
@@ -80,19 +83,45 @@ export async function portableState(value: unknown): Promise<unknown> {
         return Object.fromEntries(await Promise.all(Object.entries(value).filter(([, v]) => typeof v !== "function").map(async ([k, v]) => [k, await portableState(v)])));
     return value;
 }
+/**
+ * A saved attachment restored from the cloud. Its bytes are downloaded only when
+ * {@link resolveCloudFile} is called, so entering the app does not fetch every
+ * attachment of every restored workspace.
+ */
+export class CloudFileRef {
+    constructor(readonly url: string, readonly name: string, readonly type: string, readonly size: number) { }
+}
+export function isCloudFile(value: unknown): value is File | CloudFileRef {
+    return value instanceof File || value instanceof CloudFileRef;
+}
+const downloads = new Map<string, Promise<File>>();
+/** Returns the attachment as a File, downloading a restored one at most once per URL. */
+export function resolveCloudFile(file: File | CloudFileRef): Promise<File> {
+    if (file instanceof File)
+        return Promise.resolve(file);
+    if (!downloads.has(file.url)) {
+        const task = (async () => {
+            const response = await fetch(file.url);
+            if (!response.ok)
+                throw new Error("저장된 첨부 파일을 불러오지 못했습니다.");
+            const restored = new File([await response.blob()], file.name, { type: file.type });
+            fileUploads.set(restored, Promise.resolve(file.url));
+            return restored;
+        })();
+        downloads.set(file.url, task);
+        void task.catch(() => downloads.delete(file.url));
+    }
+    return downloads.get(file.url)!;
+}
 export async function restoreState(value: unknown): Promise<unknown> {
     if (value && typeof value === "object" && "__cloudFile" in value) {
         const v = value as unknown as {
             url: string;
             name: string;
             type: string;
+            size?: number;
         };
-        const response = await fetch(v.url);
-        if (!response.ok)
-            throw new Error("저장된 첨부 파일을 불러오지 못했습니다.");
-        const file = new File([await response.blob()], v.name, { type: v.type });
-        fileUploads.set(file, Promise.resolve(v.url));
-        return file;
+        return new CloudFileRef(v.url, v.name, v.type, v.size ?? 0);
     }
     if (Array.isArray(value))
         return Promise.all(value.map(restoreState));
