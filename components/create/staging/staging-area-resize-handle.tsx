@@ -51,11 +51,14 @@ export function StagingAreaResizeHandle({
   minimum,
   maximum,
   onResize,
+  onResizeStart,
 }: {
   value: number;
   minimum: number;
   maximum: number;
-  onResize: (delta: number) => void;
+  /** A drag reports each movement after `onResizeStart`; arrow keys report steps with source "keyboard". */
+  onResize: (delta: number, source: "pointer" | "keyboard") => void;
+  onResizeStart?: () => void;
 }) {
   const [active, setActive] = useState(false);
   const lastPointerY = useRef(0);
@@ -66,6 +69,7 @@ export function StagingAreaResizeHandle({
   const beginResize = (event: ReactMouseEvent<HTMLDivElement>) => {
     event.preventDefault();
     lastPointerY.current = event.clientY;
+    onResizeStart?.();
     setActive(true);
 
     const previousUserSelect = document.body.style.userSelect;
@@ -74,7 +78,7 @@ export function StagingAreaResizeHandle({
     const handleMove = (moveEvent: globalThis.MouseEvent) => {
       const heightDelta = lastPointerY.current - moveEvent.clientY;
       lastPointerY.current = moveEvent.clientY;
-      onResize(heightDelta);
+      onResize(heightDelta, "pointer");
     };
 
     const finishResize = () => {
@@ -105,11 +109,11 @@ export function StagingAreaResizeHandle({
       onKeyDown={(event) => {
         if (event.key === "ArrowUp") {
           event.preventDefault();
-          onResize(8);
+          onResize(8, "keyboard");
         }
         if (event.key === "ArrowDown") {
           event.preventDefault();
-          onResize(-8);
+          onResize(-8, "keyboard");
         }
       }}
     />

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
 import { useCreateStore } from "@/stores/useCreateStore";
@@ -55,11 +55,19 @@ const HeaderText = styled.div`
   pointer-events: none;
 `;
 
+/** How long collapsing or expanding the history panel animates. */
+const HISTORY_TOGGLE_MS = 220;
+
 const SplitStage = styled.div<{ $historyHeight: number }>`
   display: grid;
   min-height: 0;
   flex: 1;
   grid-template-rows: minmax(0, 1fr) 8px ${({ $historyHeight }) => $historyHeight}px;
+  transition: grid-template-rows ${HISTORY_TOGGLE_MS}ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* A drag follows the pointer directly; only collapsing or expanding animates, even mid-drag. */
+  &[data-resizing] { transition: none; }
+  @media (prefers-reduced-motion: reduce) { transition: none; }
 `;
 
 const Stage = styled.div`display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); overflow: hidden;`;
@@ -73,10 +81,16 @@ const CurrentArea = styled.div`
   background: var(--color-surface);
   overflow: auto;
   scrollbar-width: thin;
+  /* The empty state's previews size themselves to this area. */
+  container-type: size;
 `;
 
 const HISTORY_DEFAULT_HEIGHT = 220;
 const HISTORY_MIN_HEIGHT = 142;
+/** Dragging this far below the minimum height collapses the history panel to its tab row. */
+const HISTORY_COLLAPSE_OVERSHOOT = 48;
+/** The tab row (36px) plus the panel's 1px borders. */
+const HISTORY_COLLAPSED_HEIGHT = 38;
 const CURRENT_MIN_HEIGHT = 180;
 const RESIZE_HANDLE_HEIGHT = 8;
 
@@ -118,12 +132,56 @@ export const StagingCanvas = memo(function StagingCanvas({
   const [focusedImage, setFocusedImage] = useState<{ id: string; historyId: string | null } | null>(null);
   const focusedShot = focusedImage?.historyId === state.activeHistoryId ? state.generationShots.find(shot => shot.id === focusedImage?.id && shot.imageUrl) : undefined;
 
-  const resizeHistory = useCallback((delta: number) => {
-    setHistoryHeight((current) => Math.min(
-      maximumHistoryHeight,
-      Math.max(HISTORY_MIN_HEIGHT, current + delta),
-    ));
-  }, [maximumHistoryHeight]);
+  const [historyMinimized, setHistoryMinimizedState] = useState(false);
+  const [historyResizing, setHistoryResizing] = useState(false);
+  // True while the panel animates between collapsed and expanded.
+  const [historyToggling, setHistoryToggling] = useState(false);
+  const toggleTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(toggleTimer.current), []);
+  const setHistoryMinimized = useCallback((minimized: boolean) => {
+    if (panelState.current.minimized === minimized) return;
+    panelState.current = { ...panelState.current, minimized };
+    setHistoryMinimizedState(minimized);
+    setHistoryToggling(true);
+    window.clearTimeout(toggleTimer.current);
+    toggleTimer.current = window.setTimeout(() => setHistoryToggling(false), HISTORY_TOGGLE_MS);
+  }, []);
+  // The unclamped height a drag has reached, so pulling past the minimum can still collapse the panel.
+  const dragHeight = useRef(HISTORY_DEFAULT_HEIGHT);
+  const panelState = useRef({ minimized: false, height: HISTORY_DEFAULT_HEIGHT, maximum: HISTORY_DEFAULT_HEIGHT });
+  useLayoutEffect(() => {
+    panelState.current = { minimized: historyMinimized, height: historyHeight, maximum: maximumHistoryHeight };
+  }, [historyMinimized, historyHeight, maximumHistoryHeight]);
+
+  const startHistoryResize = useCallback(() => {
+    const { minimized, height } = panelState.current;
+    dragHeight.current = minimized ? HISTORY_COLLAPSED_HEIGHT : height;
+    setHistoryResizing(true);
+    window.addEventListener("mouseup", () => setHistoryResizing(false), { once: true });
+  }, []);
+
+  const resizeHistory = useCallback((delta: number, source: "pointer" | "keyboard") => {
+    const { minimized, height, maximum } = panelState.current;
+    const clamp = (value: number) => Math.min(maximum, Math.max(HISTORY_MIN_HEIGHT, value));
+    if (source === "keyboard") {
+      // ↓ at the minimum height collapses; ↑ while collapsed restores the previous height.
+      if (minimized) {
+        if (delta > 0) setHistoryMinimized(false);
+      } else if (delta < 0 && height <= HISTORY_MIN_HEIGHT) {
+        setHistoryMinimized(true);
+      } else {
+        setHistoryHeight(clamp(height + delta));
+      }
+      return;
+    }
+    dragHeight.current += delta;
+    if (dragHeight.current < HISTORY_MIN_HEIGHT - HISTORY_COLLAPSE_OVERSHOOT) {
+      setHistoryMinimized(true);
+      return;
+    }
+    setHistoryMinimized(false);
+    setHistoryHeight(clamp(dragHeight.current));
+  }, [setHistoryMinimized]);
 
   useEffect(() => {
     void hydrateLibrary().catch(() => undefined);
@@ -165,7 +223,7 @@ export const StagingCanvas = memo(function StagingCanvas({
 
   return (
     <Canvas>
-      <SplitStage ref={splitStageRef} $historyHeight={historyHeight}>
+      <SplitStage ref={splitStageRef} $historyHeight={historyMinimized ? HISTORY_COLLAPSED_HEIGHT : historyHeight} data-resizing={(historyResizing && !historyToggling) || undefined}>
       <Stage>
       <Header>
         <HeaderText>
@@ -232,10 +290,11 @@ export const StagingCanvas = memo(function StagingCanvas({
         </CurrentArea>
       </Stage>
         <StagingAreaResizeHandle
-          value={historyHeight}
-          minimum={HISTORY_MIN_HEIGHT}
+          value={historyMinimized ? 0 : historyHeight}
+          minimum={0}
           maximum={maximumHistoryHeight}
           onResize={resizeHistory}
+          onResizeStart={startHistoryResize}
         />
         <GenerationHistoryGallery
           history={scopedHistory}
@@ -243,6 +302,10 @@ export const StagingCanvas = memo(function StagingCanvas({
           activeHistoryId={state.activeHistoryId}
           onRestore={id => { setCompareHistoryId(null); setFocusedImage(null); state.restoreHistory(id); }}
           onDelete={state.deleteHistory}
+          // While collapsing, the content fades out as the panel closes; the tab-only row shows once it has.
+          minimized={historyMinimized && !historyToggling}
+          fading={historyMinimized}
+          onExpand={() => setHistoryMinimized(false)}
         />
       </SplitStage>
       <ResultContextMenuController ref={contextMenuRef} onShowInfo={setMetadataShots} onCompare={openComparison} />

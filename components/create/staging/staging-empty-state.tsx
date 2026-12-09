@@ -6,7 +6,7 @@ import { LoadingImage } from "@/components/ui/loading-image";
 
 const Empty = styled.div`
   display: flex;
-  width: min(100%, 640px);
+  width: min(100%, 880px);
   margin: auto;
   flex-direction: column;
   align-items: center;
@@ -17,19 +17,22 @@ const Empty = styled.div`
 
 const Materials = styled.div`
   display: flex;
-  width: min(100%, 488px);
+  max-width: 100%;
   align-items: center;
   justify-content: center;
   gap: var(--space-2xs);
 `;
 
+/**
+ * Previews grow with the staging area (its query container): its height minus room for the caption,
+ * half its width for the pair, between 160px and 400px. Shrinking the history panel enlarges them.
+ */
 const MaterialPreview = styled.span`
   position: relative;
   display: grid;
-  width: 224px;
-  max-width: calc((100% - 24px) / 2);
+  width: clamp(160px, min(100cqh - 80px, (100cqw - 72px) / 2), 400px);
   aspect-ratio: 1;
-  flex: 0 1 224px;
+  flex: 0 0 auto;
   place-items: center;
   border: 1px solid var(--color-border);
   border-radius: 8px;
@@ -76,7 +79,7 @@ export function StagingEmptyState({
               alt="내 제품"
               fill
               unoptimized
-              sizes="224px"
+              sizes="400px"
             />
           ) : (
             <ImageIcon />
@@ -94,7 +97,7 @@ export function StagingEmptyState({
               alt="레퍼런스"
               fill
               unoptimized
-              sizes="224px"
+              sizes="400px"
             />
           ) : (
             <ImageIcon />

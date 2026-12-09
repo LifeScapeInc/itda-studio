@@ -1,13 +1,21 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
+import { ChevronUp, Trash2 } from "lucide-react";
+import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
 import { useState, useRef } from "react";
 import { useCreateStore } from "@/stores/useCreateStore";
 import { handleTabKeys } from "@/components/ui/workbench";
-import styled from "styled-components";
+import styled, { css } from "styled-components";
 import type { GenerationHistorySet } from "@/system/create/generation-library";
 import { HistoryContextMenuController, type HistoryContextMenuHandle } from "./history-context-menu-controller";
 import { ItemHistory } from "./item-history";
+
+/** Content fades out while the panel collapses. */
+const fadeOut = css`
+  transition: opacity 160ms ease;
+  &[data-fading] { opacity: 0; }
+  @media (prefers-reduced-motion: reduce) { transition: none; }
+`;
 
 const Area = styled.section`
   display: flex;
@@ -94,6 +102,7 @@ const Scroll = styled.div`
   overflow-y: auto;
   scrollbar-width: none;
   &::-webkit-scrollbar { display: none; }
+  ${fadeOut}
 `;
 
 const Empty = styled.div`
@@ -106,8 +115,8 @@ const Empty = styled.div`
 `;
 
 const Tabs = styled.div`display: flex; align-items: center; flex: 1; gap: 4px; min-width: 0;`;
-const Tab = styled.button<{ $active: boolean }>`height: 28px; padding: 0 8px; border: 0; border-radius: 4px; background: ${({ $active }) => $active ? "var(--color-main-neutral-light)" : "transparent"}; color: ${({ $active }) => $active ? "var(--color-label-studio-black)" : "var(--color-label-studio-comment)"}; font-size: 13px; font-weight: ${({ $active }) => $active ? 500 : 400}; cursor: pointer;`;
-const PromptInput = styled.textarea`flex: 1; min-height: 0; width: calc(100% - 24px); margin: 8px 12px 12px; padding: 12px; resize: none; border: 0; border-radius: 4px; background: var(--color-main-neutral-light); color: var(--color-label-studio-black); font: inherit; font-size: 13px; line-height: 1.7; &::placeholder { color: var(--color-label-studio-comment); }`;
+const Tab = styled.button<{ $active: boolean; $minimized?: boolean }>`height: 28px; padding: 0 8px; border: 0; border-radius: 4px; background: ${({ $active }) => $active ? "var(--color-main-neutral-light)" : "transparent"}; color: ${({ $active, $minimized }) => $active || $minimized ? "var(--color-label-studio-black)" : "var(--color-label-studio-comment)"}; &:hover { background: var(--color-main-neutral-light); }; font-size: 13px; font-weight: ${({ $active }) => $active ? 500 : 400}; cursor: pointer;`;
+const PromptInput = styled.textarea`flex: 1; min-height: 0; width: calc(100% - 24px); margin: 8px 12px 12px; padding: 12px; resize: none; border: 0; border-radius: 4px; background: var(--color-main-neutral-light); color: var(--color-label-studio-black); font: inherit; font-size: 13px; line-height: 1.7; &::placeholder { color: var(--color-label-studio-comment); } ${fadeOut}`;
 
 export function GenerationHistoryGallery({
   history,
@@ -116,6 +125,9 @@ export function GenerationHistoryGallery({
   deleteDisabled,
   onRestore,
   onDelete,
+  minimized = false,
+  fading = false,
+  onExpand,
 }: {
   history: GenerationHistorySet[];
   projectName?: string;
@@ -123,6 +135,11 @@ export function GenerationHistoryGallery({
   deleteDisabled?: boolean;
   onRestore: (historyId: string) => void;
   onDelete: (historyId: string) => void;
+  /** Collapsed to its tab row: only the tab names and an expand button stay. */
+  minimized?: boolean;
+  /** The panel is collapsing: its content fades out before only the tab row remains. */
+  fading?: boolean;
+  onExpand?: () => void;
 }) {
   const contextMenuRef = useRef<HistoryContextMenuHandle>(null);
   const [tab, setTab] = useState<"history" | "prompt">("history");
@@ -143,15 +160,16 @@ export function GenerationHistoryGallery({
     <Area aria-label="생성 히스토리">
       <Header>
         <Tabs role="tablist" aria-label="하단 작업 패널" onKeyDown={handleTabKeys}>
-          <Tab type="button" role="tab" aria-selected={tab === "history"} $active={tab === "history"} onClick={() => setTab("history")}>히스토리</Tab>
-          <Tab type="button" role="tab" aria-selected={tab === "prompt"} $active={tab === "prompt"} onClick={() => setTab("prompt")}>프롬프트</Tab>
+          {/* While minimized no panel is shown, so no tab reads as selected; choosing one expands the panel. */}
+          <Tab type="button" role="tab" aria-selected={!minimized && tab === "history"} $active={!minimized && tab === "history"} $minimized={minimized} onClick={() => { setTab("history"); onExpand?.(); }}>히스토리</Tab>
+          <Tab type="button" role="tab" aria-selected={!minimized && tab === "prompt"} $active={!minimized && tab === "prompt"} $minimized={minimized} onClick={() => { setTab("prompt"); onExpand?.(); }}>프롬프트</Tab>
           {projectName ? (
             <ProjectName className="type-xsmall-thin" title={projectName}>
               · {projectName}
             </ProjectName>
           ) : null}
         </Tabs>
-        {tab === "history" && <HeaderActions>
+        {minimized ? <TooltipIconAction caption="패널 펼치기" aria-expanded={false} onClick={onExpand}><ChevronUp /></TooltipIconAction> : tab === "history" && <HeaderActions>
           <span className="type-xsmall-thin">이미지셋 {history.length}개</span>
           <ActionButton
             type="button"
@@ -163,7 +181,7 @@ export function GenerationHistoryGallery({
           </ActionButton>
         </HeaderActions>}
       </Header>
-      {tab === "prompt" ? <PromptInput aria-label="추가 디렉션 입력" placeholder="추가 디렉션 입력 (예: 조명을 더 밝게, 바닥을 우드톤으로)" value={prompt} onChange={event => setPrompt(event.target.value)} /> : <Scroll role="tabpanel" aria-label="히스토리">
+      {minimized ? null : tab === "prompt" ? <PromptInput data-fading={fading || undefined} aria-label="추가 디렉션 입력" placeholder="추가 디렉션 입력 (예: 조명을 더 밝게, 바닥을 우드톤으로)" value={prompt} onChange={event => setPrompt(event.target.value)} /> : <Scroll role="tabpanel" aria-label="히스토리" data-fading={fading || undefined}>
         {history.length ? history.map((historySet) => (
           <ItemHistory
             historySet={historySet}
