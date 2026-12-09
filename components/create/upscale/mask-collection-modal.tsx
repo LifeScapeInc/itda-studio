@@ -8,6 +8,7 @@ import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
 import { useDialogFocus } from "@/components/ui/use-dialog-focus";
 import { useMaskCollectionStore } from "@/stores/useMaskCollectionStore";
 import type { MaskCollectionEntry } from "@/system/create/mask-collection";
+import { assetImageUrl, isAssetImagePath } from "@/system/images/image-widths";
 
 const Backdrop = styled.div`position: fixed; z-index: 100; inset: 0; display: grid; place-items: center; padding: 32px; background: rgb(32 29 23 / 32%);`;
 const Modal = styled.section`display: flex; width: min(560px, 100%); height: min(640px, calc(100dvh - 64px)); min-height: 320px; flex-direction: column; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-surface); box-shadow: 0 16px 48px rgb(32 29 23 / 18%); overflow: hidden;`;
@@ -25,11 +26,23 @@ const Pick = styled.button`
 const Remove = styled.span`flex: none; padding-right: 8px;`;
 const Empty = styled.div`display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; color: var(--color-label-studio-comment); font-size: 13px; text-align: center;`;
 
-/* eslint-disable @next/next/no-img-element -- stored assets shown as small thumbnails. */
+const THUMB_SIZE = 96;
+
+/** A 96px thumbnail of a stored asset: resized copies at 1x/2x, never the full-size original. */
+function thumbnailProps(url: string) {
+  if (!isAssetImagePath(url)) return { src: url };
+  return {
+    src: assetImageUrl(url, THUMB_SIZE * 2),
+    srcSet: `${assetImageUrl(url, THUMB_SIZE)} 1x, ${assetImageUrl(url, THUMB_SIZE * 2)} 2x`,
+  };
+}
+
+/* eslint-disable @next/next/no-img-element -- stored assets shown as small thumbnails.
+   The originals are fetched only when an entry is chosen (decodeStoredMask / import). */
 function EntryImages({ entry }: { entry: MaskCollectionEntry }) {
   return <>
-    <img src={entry.imageUrl} alt={`${entry.name} 이미지`} loading="lazy" />
-    <img src={entry.maskUrl} alt={`${entry.name} 마스크`} loading="lazy" />
+    <img {...thumbnailProps(entry.imageUrl)} alt={`${entry.name} 이미지`} width={THUMB_SIZE} height={THUMB_SIZE} loading="lazy" decoding="async" />
+    <img {...thumbnailProps(entry.maskUrl)} alt={`${entry.name} 마스크`} width={THUMB_SIZE} height={THUMB_SIZE} loading="lazy" decoding="async" />
   </>;
 }
 /* eslint-enable @next/next/no-img-element */
