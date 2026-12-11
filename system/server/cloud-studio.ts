@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { cloudConfig, CloudError, db, list, rpc } from "./cloud-db";
 import { assetId, assetUrl } from "./cloud-assets";
-import type { GenerationHistorySet, LibraryGenerationShot, GenerationImageMetadata } from "@/system/create/generation-library";
+import type { GenerationHistorySet, LibraryGenerationShot, GenerationImageMetadata, GenerationInputImage } from "@/system/create/generation-library";
 import type { StudioProject, ManualProjectInput } from "@/stores/useProjectStore";
 import type { BrandCollection } from "@/system/brand/brand-library";
 import type { IntegrationCase } from "@/system/integrations/cases";
@@ -130,7 +130,8 @@ export async function loadHistories(): Promise<GenerationHistorySet[]> {
         shots: shots.filter(s => s.history_id === h.id).map(s => {
             const m = s.settings;
             const sourceInputs = inputs.filter(i => i.shot_id === s.id);
-            const original = sourceInputs.find(i => i.role === "product")?.asset_id;
+            // SR images list their SR inputs; the product they come from is kept in their settings.
+            const original = sourceInputs.find(i => i.role === "product")?.asset_id ?? assetId(m.superResolution?.productImageUrl ?? "") ?? undefined;
             const evaluation = evaluations.find(e => e.asset_id === s.asset_id && e.original_asset_id === (original ?? null));
             const interrupted = !s.asset_id && (m.status === "pending" || m.status === "generating");
             return { id: m._clientId ?? s.id, label: s.label, ratio: s.ratio, resolution: s.resolution, status: s.asset_id ? "done" : interrupted ? "error" : m.status ?? "error", imageUrl: s.asset_id ? assetUrl(s.asset_id) : undefined,
@@ -138,8 +139,17 @@ export async function loadHistories(): Promise<GenerationHistorySet[]> {
                 fidelity: evaluation?.fidelity_status ? (evaluation.fidelity_status === "scored" ? { status: "scored", score: Number(evaluation.fidelity), modelVersion: evaluation.fidelity_version! } : { status: evaluation.fidelity_status, reason: evaluation.fidelity_reason! }) : undefined,
                 technicalQuality: evaluation?.tq_status ? (evaluation.tq_status === "scored" ? { status: "scored", score: Number(evaluation.tq), modelVersion: evaluation.tq_version! } : { status: evaluation.tq_status, reason: evaluation.tq_reason! }) : undefined,
                 brandFit: !getGenerationBrand(m) ? { status: "not_applicable", reason: "브랜드 미지정" } : evaluation?.bf_status ? (evaluation.bf_status === "scored" ? { status: "scored", score: Number(evaluation.bf), modelVersion: evaluation.bf_version! } : { status: evaluation.bf_status, reason: evaluation.bf_reason! }) : undefined,
-                metadata: { ...m, productCategory: categories.get(original ?? "") ?? "임의 가구", ...(m.generationSettings ? { generationSettings: { ...m.generationSettings, productCategory: categories.get(original ?? "") ?? m.generationSettings.productCategory ?? "임의 가구" } } : {}), finalPrompt: s.final_prompt, aiModel: s.model, generatedAt: s.generated_at ?? h.created_at, inputImages: sourceInputs.map(i => ({ kind: i.role === "product" ? "product" : "reference", label: i.label, imageUrl: assetUrl(i.asset_id) })) } };
+                metadata: { ...m, productCategory: categories.get(original ?? "") ?? "임의 가구", ...(m.generationSettings ? { generationSettings: { ...m.generationSettings, productCategory: categories.get(original ?? "") ?? m.generationSettings.productCategory ?? "임의 가구" } } : {}), finalPrompt: s.final_prompt, aiModel: s.model, generatedAt: s.generated_at ?? h.created_at, inputImages: sourceInputs.map(i => ({ kind: inputKind(i, m.inputImages), label: i.label, imageUrl: assetUrl(i.asset_id) })) } };
         }) }));
+}
+/**
+ * Restores the client-side input kind of a stored input row. SR inputs share the reference role
+ * in the DB; their kind comes back from the inputs kept in the shot settings.
+ */
+function inputKind(row: { role: string; asset_id: string; label: string }, saved: GenerationInputImage[] | undefined): GenerationInputImage["kind"] {
+    if (row.role === "product") return "product";
+    const match = saved?.find(image => image.kind !== "product" && image.kind !== "reference" && image.label === row.label && assetId(image.imageUrl) === row.asset_id);
+    return match ? match.kind : "reference";
 }
 export async function saveHistory(history: GenerationHistorySet) {
     await preserveImportedBookmarks();
@@ -156,13 +166,16 @@ export async function saveHistory(history: GenerationHistorySet) {
             const id = assetId(i.imageUrl);
             if (!id)
                 throw new CloudError("입력 이미지를 먼저 업로드해 주세요.", 400);
-            return { asset_id: id, role: i.kind, label: i.label, position: counts[i.kind] === undefined ? (counts[i.kind] = 0) : ++counts[i.kind] };
+            // The DB role check only allows product/reference/brand; SR inputs are stored as reference rows
+            // and recovered on load from the kinds kept in the shot settings (see inputKind).
+            const role = i.kind === "product" ? "product" : "reference";
+            return { asset_id: id, role, label: i.label, position: counts[role] === undefined ? (counts[role] = 0) : ++counts[role] };
         });
         const fidelity = s.fidelity;
         const brand = getGenerationBrand(s.metadata);
         const brandFit = brand ? s.brandFit : { status: "not_applicable" as const, reason: "브랜드 미지정" };
         const technicalQuality = s.technicalQuality;
-        const original = inputs.find(i => i.role === "product")?.asset_id;
+        const original = inputs.find(i => i.role === "product")?.asset_id ?? assetId(s.metadata.superResolution?.productImageUrl ?? "") ?? undefined;
         return { id: canonicalId(s.id, `shot:${history.id}:${s.id}`), label: s.label, position, ratio: s.ratio, resolution: s.resolution, asset_id: file, final_prompt: s.metadata.finalPrompt,
             settings: { ...s.metadata, _clientId: s.id, status: s.status, error: s.error }, model: s.metadata.aiModel, is_mock: /mock|debug/i.test(s.metadata.aiModel), generated_at: s.metadata.generatedAt || null,
             inputs, bookmarked: s.bookmarked, bookmark_snapshot: s,

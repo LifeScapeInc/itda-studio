@@ -7,6 +7,7 @@ import { useDialogFocus } from "@/components/ui/use-dialog-focus";
 import styled from "styled-components";
 import { GenerationInputImages } from "@/components/ui/generation-input-images";
 import type { LibraryGenerationShot } from "@/system/create/generation-library";
+import { superResolutionEntries } from "@/system/create/super-resolution-shot";
 
 const Backdrop = styled.div`
   position: fixed;
@@ -94,7 +95,7 @@ export function GeneratedMetadataModal({
   const [index, setIndex] = useState(0);
   const shot = shots[Math.min(index, shots.length - 1)];
   const metadata = shot.metadata;
-  const entries = [
+  const entries = metadata.superResolution ? superResolutionEntries(metadata) : [
     ["최종 프롬프트", metadata.finalPrompt],
     ["생성 시각", new Date(metadata.generatedAt).toLocaleString("ko-KR")],
     ["AI 모델", metadata.aiModel],

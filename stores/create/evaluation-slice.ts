@@ -38,7 +38,8 @@ export const createEvaluationSlice: CreateSlice<EvaluationSlice> = (set, get) =>
     if (!history || !shot?.imageUrl) return;
 
     const metadata = shot.metadata;
-    const original = metadata.inputImages?.find(image => image.kind === "product")?.imageUrl;
+    // An SR result lists its SR inputs instead; its metadata keeps the product it was generated from.
+    const original = metadata.inputImages?.find(image => image.kind === "product")?.imageUrl ?? metadata.superResolution?.productImageUrl;
     const isActiveHistory = state.activeHistoryId === history.id;
     const savedBrand = getGenerationBrand(metadata);
     const hasBrandSetting = metadata.brandSelection !== undefined

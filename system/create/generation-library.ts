@@ -4,8 +4,10 @@ import type { BrandSelection } from "@/system/brand/brand-library";
 import type { GenerationShot } from "@/system/create/generation-shots";
 import { cloneBatch, type BatchEntry } from "./generation-batch";
 import type { AngleVariationId, ContentSetId, GenerationQuality, } from "@/system/create/generation-options";
+/** The images one super-resolution run sent: lq_image, lq_mask, ref_image and ref_mask. */
+export type SuperResolutionInputKind = "sr-source" | "sr-source-mask" | "sr-reference" | "sr-reference-mask";
 export type GenerationInputImage = {
-    kind: "product" | "reference";
+    kind: "product" | "reference" | SuperResolutionInputKind;
     label: string;
     imageUrl: string;
 };
@@ -51,6 +53,21 @@ export type GenerationImageMetadata = {
         withReference: boolean;
         /** Which image of the SR run this is; only "result" is selectable. */
         role?: "source" | "source-mask" | "reference" | "reference-mask" | "result";
+        /** ref-sr's outside_blur (배경 부드럽게); only sent with a reference. */
+        outsideBlur?: boolean;
+        /** Label of the enhanced image when the run happened. */
+        sourceLabel?: string;
+        /** Pixel size of the image sent as lq_image, "W×H". */
+        sourceImageSize?: string;
+        referenceName?: string;
+        /** Share of each mask that was selected, 0–1. */
+        targetMaskCoverage?: number;
+        referenceMaskCoverage?: number;
+        /**
+         * The product image the enhanced cut was generated from. SR inputs replace the cut's generation
+         * inputs, so this keeps the original for fidelity scores and re-evaluation.
+         */
+        productImageUrl?: string;
     };
 };
 export type LibraryGenerationShot = GenerationShot & {

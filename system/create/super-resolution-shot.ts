@@ -1,4 +1,4 @@
-import type { GenerationHistorySet, LibraryGenerationShot } from "./generation-library";
+import type { GenerationHistorySet, GenerationImageMetadata, GenerationInputImage, LibraryGenerationShot } from "./generation-library";
 
 /** A dedicated SR history has one result and its recorded source image. */
 export function superResolutionComparison(shots: LibraryGenerationShot[]) {
@@ -25,35 +25,104 @@ const ROLE_LABELS: Record<Exclude<SuperResolutionRole, "result">, string> = {
 /** A stored image of one SR run: an asset URL and its pixel size. */
 export type SuperResolutionImage = { imageUrl: string; width: number; height: number };
 
+/** The settings of one SR run, recorded on every image of its history. */
+export type SuperResolutionSettings = {
+  scale: number;
+  outsideBlur?: boolean;
+  targetMaskCoverage?: number;
+  referenceMaskCoverage?: number;
+};
+
+type RunImages = {
+  source: SuperResolutionImage;
+  sourceMask?: SuperResolutionImage;
+  reference?: SuperResolutionImage & { name?: string };
+  referenceMask?: SuperResolutionImage;
+  result: SuperResolutionImage;
+};
+
+/** The images the run sent, in request order: lq_image, lq_mask, ref_image, ref_mask. */
+export function superResolutionInputs(images: Omit<RunImages, "result">): GenerationInputImage[] {
+  return [
+    { kind: "sr-source", label: ROLE_LABELS.source, imageUrl: images.source.imageUrl },
+    ...(images.sourceMask ? [{ kind: "sr-source-mask" as const, label: ROLE_LABELS["source-mask"], imageUrl: images.sourceMask.imageUrl }] : []),
+    ...(images.reference ? [{ kind: "sr-reference" as const, label: ROLE_LABELS.reference, imageUrl: images.reference.imageUrl }] : []),
+    ...(images.referenceMask ? [{ kind: "sr-reference-mask" as const, label: ROLE_LABELS["reference-mask"], imageUrl: images.referenceMask.imageUrl }] : []),
+  ];
+}
+
+/** The product image a shot was generated from, following earlier SR runs back to the generated cut. */
+export function originalProductImage(metadata: GenerationImageMetadata | undefined): string | undefined {
+  return metadata?.inputImages?.find(image => image.kind === "product")?.imageUrl ?? metadata?.superResolution?.productImageUrl;
+}
+
+const percent = (value: number | undefined) => value === undefined ? "기록 없음" : `${(value * 100).toFixed(1)}%`;
+
 /**
- * A history entry for a super-resolution result, derived from the shot it enhanced.
- * It keeps the source's generation inputs, settings and evaluation scores,
- * while starting without a manual review decision.
+ * The info rows of an SR image: the SR task's model and settings, not the enhanced cut's generation settings.
+ * Older SR records lack some fields and show "기록 없음" for them.
+ */
+export function superResolutionEntries(metadata: GenerationImageMetadata): [string, string][] {
+  const sr = metadata.superResolution!;
+  const brand = metadata.brandSelection !== undefined ? metadata.brandSelection : metadata.generationSettings?.brandSelection ?? null;
+  return [
+    ["AI 모델", metadata.aiModel],
+    ["작업", sr.withReference ? "참고 이미지 기반 해상도 개선 (ref-sr)" : "해상도 개선 (sr)"],
+    ["처리 시각", new Date(metadata.generatedAt).toLocaleString("ko-KR")],
+    ["원본 이미지", sr.sourceLabel ?? "기록 없음"],
+    ["배율", `x${sr.scale}`],
+    ...(sr.withReference ? [
+      ["대상 마스크", `선택 영역 ${percent(sr.targetMaskCoverage)}`],
+      ["참고 이미지", sr.referenceName ?? "기록 없음"],
+      ["참고 마스크", `선택 영역 ${percent(sr.referenceMaskCoverage)}`],
+      ["배경 부드럽게", sr.outsideBlur === undefined ? "기록 없음" : sr.outsideBlur ? "사용" : "사용 안 함"],
+    ] as [string, string][] : [
+      ["마스크", "사용 안 함"],
+      ["배경 부드럽게", "해당 없음 (참고 이미지 사용 시 적용)"],
+    ] as [string, string][]),
+    ["지정 브랜드", brand?.name ?? "미지정"],
+    ["이미지 크기", sr.sourceImageSize && sr.role === "result" ? `${sr.sourceImageSize} → ${metadata.imageSize}` : metadata.imageSize],
+  ];
+}
+
+/**
+ * A history entry of a super-resolution run, derived from the shot it enhanced.
+ * Its metadata describes the SR task (model, scale, masks, 배경 부드럽게) and its inputs are the
+ * images the run sent, not the cut's generation settings and inputs. The product, its category and
+ * brand stay so evaluation keeps working; the result and source keep the source's scores.
  */
 export function superResolutionShot({
   id,
   source,
   imageUrl,
-  scale,
   width,
   height,
   withReference,
   createdAt,
   role = "result",
   label,
+  settings,
+  inputImages,
+  sourceImageSize,
+  referenceName,
 }: {
   id: string;
   source: LibraryGenerationShot;
   imageUrl: string;
-  scale: number;
   width: number;
   height: number;
   withReference: boolean;
   createdAt: string;
   role?: SuperResolutionRole;
   label?: string;
+  settings: SuperResolutionSettings;
+  inputImages?: GenerationInputImage[];
+  sourceImageSize?: string;
+  referenceName?: string;
 }): LibraryGenerationShot {
   const result = role === "result";
+  const { scale } = settings;
+  const productImageUrl = originalProductImage(source.metadata);
   return {
     id,
     label: label ?? (result ? superResolutionLabel(source.label, scale) : ROLE_LABELS[role]),
@@ -71,12 +140,36 @@ export function superResolutionShot({
     // Inputs are kept for the record only: they can be seen in the history but not selected.
     ...(result ? {} : { selectable: false }),
     metadata: {
-      ...source.metadata,
-      reviewDecision: undefined,
+      productCategory: source.metadata.productCategory ?? source.metadata.generationSettings?.productCategory,
+      // Same rule as getGenerationBrand: an explicit selection (even null) wins over the settings snapshot.
+      brandSelection: source.metadata.brandSelection !== undefined ? source.metadata.brandSelection : source.metadata.generationSettings?.brandSelection ?? null,
+      finalPrompt: "",
       generatedAt: createdAt,
-      aiModel: result ? (withReference ? "AdaRefSR ref-sr" : "AdaRefSR sr") : source.metadata.aiModel,
+      aiModel: withReference ? "AdaRefSR ref-sr" : "AdaRefSR sr",
+      variationType: "해상도 개선",
+      quality: `x${scale}`,
+      editMode: withReference ? "참고 이미지 기반 복원" : "단일 이미지 확대",
+      light: "",
+      mood: "",
+      props: [],
+      additionalDirection: "",
       imageSize: `${width}×${height}`,
-      superResolution: { sourceShotId: source.id, scale, withReference, role },
+      inputImages,
+      superResolution: {
+        sourceShotId: source.id,
+        scale,
+        withReference,
+        role,
+        ...(withReference ? {
+          outsideBlur: settings.outsideBlur ?? false,
+          targetMaskCoverage: settings.targetMaskCoverage,
+          referenceMaskCoverage: settings.referenceMaskCoverage,
+          referenceName,
+        } : {}),
+        sourceLabel: source.label,
+        sourceImageSize,
+        productImageUrl,
+      },
     },
   };
 }
@@ -90,26 +183,23 @@ export function superResolutionHistory({
   id,
   projectId,
   source,
-  scale,
   createdAt,
   images,
+  settings,
 }: {
   id: string;
   projectId: string | null;
   source: LibraryGenerationShot;
-  scale: number;
   createdAt: string;
-  images: {
-    source: SuperResolutionImage;
-    sourceMask?: SuperResolutionImage;
-    reference?: SuperResolutionImage & { name?: string };
-    referenceMask?: SuperResolutionImage;
-    result: SuperResolutionImage;
-  };
+  images: RunImages;
+  settings: SuperResolutionSettings;
 }): GenerationHistorySet {
   const withReference = Boolean(images.reference);
+  const inputImages = superResolutionInputs(images);
+  const sourceImageSize = `${images.source.width}×${images.source.height}`;
   const shot = (role: SuperResolutionRole, image: SuperResolutionImage) => superResolutionShot({
-    id: `${id}-${role}`, source, scale, withReference, createdAt, role, ...image,
+    id: `${id}-${role}`, source, withReference, createdAt, role, settings, inputImages, sourceImageSize,
+    referenceName: images.reference?.name, imageUrl: image.imageUrl, width: image.width, height: image.height,
   });
   const shots = [
     shot("source", images.source),
@@ -118,5 +208,5 @@ export function superResolutionHistory({
     ...(images.referenceMask ? [shot("reference-mask", images.referenceMask)] : []),
     shot("result", images.result),
   ];
-  return { id, projectId, createdAt, title: superResolutionLabel(source.label, scale), shots };
+  return { id, projectId, createdAt, title: superResolutionLabel(source.label, settings.scale), shots };
 }

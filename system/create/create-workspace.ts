@@ -125,6 +125,8 @@ export function captureWorkspace(state: CreateWorkspaceSnapshot): CreateWorkspac
 /** Rebuilds the generation settings that produced a saved shot. */
 export function historySettings(shot: LibraryGenerationShot): Partial<CreateWorkspaceSnapshot> {
   const metadata = shot.metadata;
+  // SR images record the SR task, not generation settings: opening their history keeps the current settings.
+  if (metadata.superResolution) return {};
   const snapshot = metadata.generationSettings;
   const productImage = metadata.inputImages?.find(
     (image) => image.kind === "product",

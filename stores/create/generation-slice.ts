@@ -110,7 +110,8 @@ export const createGenerationSlice: CreateSlice<GenerationSlice> = (set, get) =>
     const shot = history?.shots.find(item => (
       item.id === shotId && (item.status === "error" || (regenerate && item.status === "done"))
     ));
-    if (!history || !shot) return;
+    // An SR image has no generation settings to regenerate from.
+    if (!history || !shot || shot.metadata.superResolution) return;
 
     const metadata = shot.metadata;
     const product = metadata.inputImages?.find(image => image.kind === "product")?.imageUrl;

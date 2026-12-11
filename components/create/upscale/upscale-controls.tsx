@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import styled from "styled-components";
 import { FolderOpen, Save, X } from "lucide-react";
-import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
+import { TooltipCaption, TooltipIconAction } from "@/components/ui/tooltip-icon-action";
 import { PrimaryIconButton } from "@/components/ui/primary-icon-button";
 import { EditableTitle } from "@/components/ui/editable-title";
 import { EMPTY_UPSCALE_DRAFT, upscaleBlocker, useUpscaleStore } from "@/stores/useUpscaleStore";
@@ -73,6 +74,39 @@ const Slot = styled.div`
   > button:last-child { border-radius: 0 3px 3px 0; }
 `;
 const OptionRow = styled.div`display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; > span { color: var(--color-label-studio-comment); font-size: 12px; }`;
+/** An option row whose label sits left and whose checkbox sits where the 배율 dropdown does. */
+const CheckRow = styled.label`
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; min-height: 28px; cursor: pointer;
+  > span { color: var(--color-label-studio-comment); font-size: 12px; }
+  input { width: 16px; height: 16px; margin: 0 6px 0 0; flex: none; accent-color: var(--color-main-primary); cursor: inherit; }
+  &[data-disabled] { cursor: default; > span { color: var(--color-label-disabled); } }
+`;
+/** A checkbox option that shows its caption as a hover/focus tooltip, like TooltipIconAction. */
+function CaptionedCheck({ label, caption, ...props }: Omit<ComponentProps<"input">, "type"> & { label: string; caption: string }) {
+  const ref = useRef<HTMLLabelElement>(null);
+  const id = useId();
+  const [position, setPosition] = useState<{ top: number; right: number } | null>(null);
+  const show = () => {
+    const rect = ref.current?.getBoundingClientRect();
+    if (rect) setPosition({ top: rect.bottom + 6, right: Math.min(Math.max(8, window.innerWidth - rect.right), Math.max(8, window.innerWidth - 288)) });
+  };
+  const hide = () => setPosition(null);
+  useEffect(() => {
+    if (!position) return;
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") hide(); };
+    window.addEventListener("keydown", escape); window.addEventListener("resize", hide); window.addEventListener("scroll", hide, true);
+    return () => { window.removeEventListener("keydown", escape); window.removeEventListener("resize", hide); window.removeEventListener("scroll", hide, true); };
+  }, [position]);
+  return <>
+    <CheckRow ref={ref} data-disabled={props.disabled || undefined} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
+      <span>{label}</span>
+      <input {...props} type="checkbox" aria-describedby={id} />
+    </CheckRow>
+    {/* Always in the DOM for aria-describedby; shown as a tooltip only while hovered or focused. */}
+    <span id={id} hidden>{caption}</span>
+    {position && createPortal(<TooltipCaption $multiline role="tooltip" style={position}>{caption}</TooltipCaption>, document.body)}
+  </>;
+}
 const Options = styled.div`display: flex; flex-direction: column; gap: 12px; min-height: 146px; > label { font-weight: 400; }`;
 const Tolerance = styled.div`
   display: flex; flex-direction: column; gap: 8px; color: var(--color-label-studio-comment); font-size: 12px;
@@ -205,6 +239,8 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
   const options = useUpscaleStore(state => state.options);
   const scale = useUpscaleStore(state => state.scale);
   const setScale = useUpscaleStore(state => state.setScale);
+  const outsideBlur = useUpscaleStore(state => state.outsideBlur);
+  const setOutsideBlur = useUpscaleStore(state => state.setOutsideBlur);
   const setOptions = useUpscaleStore(state => state.setOptions);
   const ctrl = useUpscaleStore(state => state.modifiers.ctrl);
   const shift = useUpscaleStore(state => state.modifiers.shift);
@@ -341,7 +377,11 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
       </Section>
     </>}
     {/* Below the masks in reference mode, right after the introduction otherwise; Section adds the divider. */}
-    <Section aria-label="배율"><OptionRow><span>배율</span><ScaleDropdown label="해상도 개선 배율" value={scale} disabled={running} onChange={setScale} /></OptionRow></Section>
+    <Section aria-label="배율"><OptionRow><span>배율</span><ScaleDropdown label="해상도 개선 배율" value={scale} disabled={running} onChange={setScale} /></OptionRow>
+      {/* ref-sr's outside_blur works on the area outside the target mask, so it applies only with a reference. */}
+      <CaptionedCheck label="배경 부드럽게" checked={outsideBlur} disabled={running || !draft.useReference} onChange={event => setOutsideBlur(event.target.checked)}
+        caption={`선택한 제품 외 영역의 지저분한 질감을 살짝 누그러뜨립니다. 배경의 실제 무늬도 약간 부드러워질 수 있습니다.${draft.useReference ? "" : " 참고 이미지를 사용할 때 적용됩니다."}`} />
+    </Section>
     </Scroll>
     <Footer>
       {result?.status === "error" ? <ResultMessage role="alert">{result.message}</ResultMessage> : null}

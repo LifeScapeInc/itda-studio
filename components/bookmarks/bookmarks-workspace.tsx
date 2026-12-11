@@ -10,6 +10,7 @@ import { NavigationTop } from "@/components/layout/navigation-top";
 import { LabelTitle } from "@/components/ui/label-title";
 import { LoadingImage } from "@/components/ui/loading-image";
 import { GenerationInputImages } from "@/components/ui/generation-input-images";
+import { superResolutionEntries } from "@/system/create/super-resolution-shot";
 import { useCreateStore } from "@/stores/useCreateStore";
 import { useBookmarkStore } from "@/stores/useBookmarkStore";
 import {
@@ -154,7 +155,8 @@ const Empty = styled.div`
 
 function MetadataList({ shot }: { shot: LibraryGenerationShot }) {
   const metadata = shot.metadata;
-  const entries = [
+  const superResolution = Boolean(metadata.superResolution);
+  const entries = superResolution ? superResolutionEntries(metadata) : [
     ["생성 시각", new Date(metadata.generatedAt).toLocaleString("ko-KR")],
     ["AI 모델", metadata.aiModel],
     ["생성 종류", metadata.variationType],
@@ -170,7 +172,7 @@ function MetadataList({ shot }: { shot: LibraryGenerationShot }) {
   return (
     <>
       {metadata.inputImages?.length ? <MetadataSection><h3>입력 이미지</h3><Inputs><GenerationInputImages images={metadata.inputImages} /></Inputs></MetadataSection> : null}
-      <MetadataSection><h3>생성 정보</h3><Metadata>
+      <MetadataSection><h3>{superResolution ? "해상도 개선 정보" : "생성 정보"}</h3><Metadata>
       {entries.map(([label, value]) => (
         <div style={{ display: "contents" }} key={label}>
           <dt>{label}</dt>
@@ -178,7 +180,8 @@ function MetadataList({ shot }: { shot: LibraryGenerationShot }) {
         </div>
       ))}
     </Metadata></MetadataSection>
-      <PromptDetails><summary>최종 프롬프트</summary><pre>{metadata.finalPrompt}</pre></PromptDetails>
+      {/* SR uses no prompt. */}
+      {superResolution ? null : <PromptDetails><summary>최종 프롬프트</summary><pre>{metadata.finalPrompt}</pre></PromptDetails>}
     </>
   );
 }

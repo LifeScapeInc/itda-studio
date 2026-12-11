@@ -150,6 +150,8 @@ export async function requestReferenceSuperResolution(
   { targetUrl, targetFile, referenceUrl, referenceFile, targetMask, referenceMask }: ReferenceSuperResolutionInput,
   cancel?: AbortSignal,
   scale: number = SUPER_RESOLUTION_SCALE,
+  /** `outside_blur`: softens noisy texture outside the masked product (배경 부드럽게). */
+  outsideBlur = false,
 ): Promise<Blob> {
   const signal = requestSignal(cancel);
   const [target, reference] = await Promise.all([
@@ -167,5 +169,6 @@ export async function requestReferenceSuperResolution(
   form.set("ref_image", reference, "reference");
   form.set("lq_mask", lqMask, "lq-mask.png");
   form.set("ref_mask", refMask, "ref-mask.png");
+  form.set("outside_blur", String(outsideBlur));
   return postSuperResolution("/api/v1/adarefsr/ref-sr", form, signal, scale);
 }

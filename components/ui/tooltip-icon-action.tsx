@@ -13,7 +13,8 @@ const Button = styled(IconAction)`
   }
 `;
 
-const Caption = styled.span<{ $multiline: boolean }>`
+/** The dark hover caption; also used by controls that are not icon buttons. */
+export const TooltipCaption = styled.span<{ $multiline: boolean }>`
   position: fixed;
   z-index: 200;
   display: flex;
@@ -64,6 +65,6 @@ export function TooltipIconAction({ caption, multiline = false, children, ...pro
       onBlur={event => { hide(); props.onBlur?.(event); }}
       onClick={event => { hide(); props.onClick?.(event); }}
     >{children}</Button>
-    {position && createPortal(<Caption $multiline={multiline} id={id} role="tooltip" style={position}>{caption}</Caption>, document.body)}
+    {position && createPortal(<TooltipCaption $multiline={multiline} id={id} role="tooltip" style={position}>{caption}</TooltipCaption>, document.body)}
   </>;
 }

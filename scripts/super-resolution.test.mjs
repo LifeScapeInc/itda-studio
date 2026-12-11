@@ -158,6 +158,13 @@ test("ref-sr sends four files and renders each mask at its own image's full reso
   assert.equal(await form.get("lq_mask").text(), "mask-3000x2000");
   assert.equal(await form.get("ref_mask").text(), "mask-1600x1200");
   assert.equal(form.get("scale"), "2");
+  // 배경 부드럽게 is off unless chosen; when on, ref-sr gets outside_blur=true.
+  assert.equal(form.get("outside_blur"), "false");
+  await api.requestReferenceSuperResolution({ targetUrl: "/target", referenceUrl: "blob:reference", targetMask, referenceMask }, undefined, 4, true);
+  assert.equal(calls[1].init.body.get("outside_blur"), "true");
+  assert.equal(calls[1].init.body.get("scale"), "4");
+  calls.length = 1;
+  canvases.splice(0, canvases.length, ...canvases.slice(0, 4));
   // Source canvases keep the editor mask size; output canvases match each image exactly.
   const outputs = canvases.filter(canvas => canvas.drawn);
   assert.deepEqual(outputs.map(canvas => canvas.drawn), [{ w: 3000, h: 2000 }, { w: 1600, h: 1200 }]);
@@ -297,8 +304,9 @@ test("an SR history holds source, masks, reference and result; only the result i
   };
   const image = (name, width, height) => ({ imageUrl: `/api/assets/${name}`, width, height });
   const history = superResolutionHistory({
-    id: "h-sr", projectId: "p", source, scale: 2, createdAt: "2026-12-08T00:00:00Z",
-    images: { source: image("source", 1024, 1280), sourceMask: image("mask", 1024, 1280), reference: image("ref", 800, 600), referenceMask: image("ref-mask", 800, 600), result: image("sr", 2048, 2560) },
+    id: "h-sr", projectId: "p", source, createdAt: "2026-12-08T00:00:00Z",
+    settings: { scale: 2, outsideBlur: true, targetMaskCoverage: 0.25, referenceMaskCoverage: 0.5 },
+    images: { source: image("source", 1024, 1280), sourceMask: image("mask", 1024, 1280), reference: { ...image("ref", 800, 600), name: "oak.jpg" }, referenceMask: image("ref-mask", 800, 600), result: image("sr", 2048, 2560) },
   });
   assert.equal(history.title, "식탁 컷 1_x2");
   assert.equal(history.projectId, "p");
@@ -317,9 +325,28 @@ test("an SR history holds source, masks, reference and result; only the result i
   assert.equal(history.shots[1].fidelity, undefined);
   assert.equal(result.metadata.reviewDecision, undefined);
   assert.equal(result.metadata.aiModel, "AdaRefSR ref-sr");
-  assert.equal(result.metadata.inputImages[0].imageUrl, "/api/assets/product");
+  // SR metadata replaces the cut's generation settings; its inputs are the four images the run sent.
+  assert.equal(result.metadata.finalPrompt, "");
+  assert.equal(result.metadata.variationType, "해상도 개선");
+  assert.equal(result.metadata.quality, "x2");
+  assert.equal(result.metadata.generationSettings, undefined);
+  assert.deepEqual(host(result.metadata.inputImages.map(image => `${image.kind}:${image.imageUrl}`)), [
+    "sr-source:/api/assets/source", "sr-source-mask:/api/assets/mask", "sr-reference:/api/assets/ref", "sr-reference-mask:/api/assets/ref-mask",
+  ]);
+  const sr = result.metadata.superResolution;
+  assert.equal(sr.outsideBlur, true);
+  assert.equal(sr.targetMaskCoverage, 0.25);
+  assert.equal(sr.referenceMaskCoverage, 0.5);
+  assert.equal(sr.referenceName, "oak.jpg");
+  assert.equal(sr.sourceLabel, "식탁 컷 1");
+  assert.equal(sr.sourceImageSize, "1024×1280");
+  // The product the cut was generated from stays available for fidelity re-evaluation.
+  assert.equal(sr.productImageUrl, "/api/assets/product");
 
-  const plain = superResolutionHistory({ id: "h2", projectId: null, source, scale: 2, createdAt: "2026-12-08T00:00:00Z", images: { source: image("source", 1, 1), result: image("sr", 2, 2) } });
+  const plain = superResolutionHistory({ id: "h2", projectId: null, source, createdAt: "2026-12-08T00:00:00Z", settings: { scale: 2, outsideBlur: true }, images: { source: image("source", 1, 1), result: image("sr", 2, 2) } });
+  assert.equal(plain.shots[1].metadata.inputImages.length, 1);
+  // outside_blur is a ref-sr option, so a plain run does not record it.
+  assert.equal(plain.shots[1].metadata.superResolution.outsideBlur, undefined);
   assert.deepEqual(host(plain.shots.map(shot => shot.metadata.superResolution.role)), ["source", "result"]);
   assert.equal(plain.shots[1].metadata.aiModel, "AdaRefSR sr");
   assert.deepEqual(plain.shots[1].fidelity, source.fidelity);
