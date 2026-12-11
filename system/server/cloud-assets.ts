@@ -51,6 +51,40 @@ export async function readAsset(id: string) {
     const response = await r2Request("GET", row.bucket, row.object_key);
     return { row, bytes: Buffer.from(await response.arrayBuffer()) };
 }
+// Formats sharp re-encodes as a still webp; GIF (animation) and anything else stay original.
+const RESIZABLE_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
+const variantJobs = new Map<string, Promise<Buffer>>();
+/**
+ * A webp copy of an image asset, `width` pixels wide, for thumbnails.
+ * Variants are cached next to the original in R2 (`{object_key}.w{width}.webp`); concurrent
+ * requests for one variant share one resize. Returns null when the original should be
+ * served instead: not a resizable image, or not wider than `width`.
+ */
+export async function readAssetVariant(id: string, width: number) {
+    const row = await getAsset(id);
+    if (!RESIZABLE_IMAGE_TYPES.has(row.mime_type) || (row.width !== null && row.width <= width))
+        return null;
+    const key = `${row.object_key}.w${width}.webp`;
+    const pending = variantJobs.get(key);
+    if (pending)
+        return pending;
+    const job = (async () => {
+        try {
+            return Buffer.from(await (await r2Request("GET", row.bucket, key)).arrayBuffer());
+        }
+        catch {
+            // Not cached yet; create it below.
+        }
+        const original = Buffer.from(await (await r2Request("GET", row.bucket, row.object_key)).arrayBuffer());
+        const bytes = await sharp(original, { limitInputPixels: 50000000 }).rotate()
+            .resize({ width, withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
+        // A failed cache write only means the next request resizes again.
+        await r2Request("PUT", row.bucket, key, bytes, "image/webp").catch(() => undefined);
+        return bytes;
+    })().finally(() => variantJobs.delete(key));
+    variantJobs.set(key, job);
+    return job;
+}
 export async function storeAsset(bytes: Buffer, mimeType: string, filename: string) {
     const { workspace, owner } = cloudConfig();
     if (bytes.length > 25 * 1024 * 1024)

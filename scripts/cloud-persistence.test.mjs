@@ -11,7 +11,7 @@ function library(rows) {
     projectId: null, title: "initial", createdAt: "2026-11-25T00:00:00Z", shots: [] };
   const posts = [];
   const errors = [];
-  let version = 1;
+  const versions = new Map();
   let block;
   let fail = false;
   const client = {
@@ -21,9 +21,11 @@ function library(rows) {
       if (resource === "delete-history") { posts.push({ resource }); return {}; }
       if (block) { const wait = block; block = undefined; await wait; }
       if (fail) { fail = false; throw new Error("offline"); }
+      const version = versions.get(body.id) ?? 1;
       assert.equal(body.version, version, "save must use the last acknowledged version");
-      posts.push({ resource, title: body.title, version: body.version });
-      return { version: ++version };
+      posts.push({ resource, title: body.title, version: body.version, body });
+      versions.set(body.id, version + 1);
+      return { version: version + 1 };
     },
   };
   const imports = {
@@ -60,25 +62,28 @@ test("older SR histories inherit original metrics, including chained results and
   assert.equal(history[1].shots[1].fidelity, undefined);
 });
 
+// The store replaces a history set when it changes; saves rely on that identity.
+const retitle = (history, title) => [{ ...history[0], title }, ...history.slice(1)];
+
 test("unchanged histories are not rewritten; subsequent edits advance the acknowledged version", async () => {
   const { api, posts } = library();
-  const history = await api.loadGenerationHistory();
+  let history = await api.loadGenerationHistory();
   await api.saveGenerationHistory(history);
   assert.equal(posts.length, 0);
-  history[0].title = "first";
+  history = retitle(history, "first");
   await api.saveGenerationHistory(history);
-  history[0].title = "second";
+  history = retitle(history, "second");
   await api.saveGenerationHistory(history);
   assert.deepEqual(posts.map(p => [p.title, p.version]), [["first", 1], ["second", 2]]);
 });
 
 test("rapid saves retain their own snapshots and execute in order", async () => {
   const { api, posts, blockNext } = library();
-  const history = await api.loadGenerationHistory();
+  let history = await api.loadGenerationHistory();
   const release = blockNext();
-  history[0].title = "first";
+  history = retitle(history, "first");
   const first = api.saveGenerationHistory(history);
-  history[0].title = "second";
+  history = retitle(history, "second");
   const second = api.saveGenerationHistory(history);
   release();
   await Promise.all([first, second]);
@@ -87,9 +92,9 @@ test("rapid saves retain their own snapshots and execute in order", async () => 
 
 test("a stale queued snapshot cannot recreate a deleted history", async () => {
   const { api, posts, blockNext } = library();
-  const history = await api.loadGenerationHistory();
+  let history = await api.loadGenerationHistory();
   const release = blockNext();
-  history[0].title = "before delete";
+  history = retitle(history, "before delete");
   const saving = api.saveGenerationHistory(history);
   await new Promise(resolve => setImmediate(resolve));
   const deleting = api.deleteGenerationHistory(history[0].id);
@@ -102,12 +107,12 @@ test("a stale queued snapshot cannot recreate a deleted history", async () => {
 
 test("retry after a failed save uses the latest local snapshot", async () => {
   const { api, posts, errors, failNext } = library();
-  const history = await api.loadGenerationHistory();
-  history[0].title = "failed old edit";
+  let history = await api.loadGenerationHistory();
+  history = retitle(history, "failed old edit");
   failNext();
   await assert.rejects(api.saveGenerationHistory(history), /offline/);
   assert.equal(errors.length, 1);
-  history[0].title = "latest edit";
+  history = retitle(history, "latest edit");
   await api.saveGenerationHistory(history);
   await errors[0].retry();
   assert.deepEqual(posts.map(p => p.title), ["latest edit"]);
@@ -115,10 +120,40 @@ test("retry after a failed save uses the latest local snapshot", async () => {
 
 test("workspace flush can recover a failed history save", async () => {
   const { api, posts, failNext } = library();
-  const history = await api.loadGenerationHistory();
-  history[0].title = "pending history";
+  let history = await api.loadGenerationHistory();
+  history = retitle(history, "pending history");
   failNext();
   await assert.rejects(api.saveGenerationHistory(history), /offline/);
   await api.flushHistorySaves();
   assert.deepEqual(posts.map(p => p.title), ["pending history"]);
+});
+
+test("saving re-reads only the history sets the store replaced", async () => {
+  const other = { id: "22222222-2222-4222-a222-222222222222", version: 1, projectId: null, title: "other", createdAt: "2026-11-25T00:00:00Z", shots: [] };
+  const seed = { ...other, id: "11111111-1111-4111-a111-111111111111", title: "initial" };
+  const { api, posts } = library([seed, other]);
+  let history = await api.loadGenerationHistory();
+  let reads = 0;
+  Object.defineProperty(history[1], "title", { enumerable: true, get: () => { reads++; return "other"; } });
+  history = retitle(history, "edited");
+  await api.saveGenerationHistory(history);
+  history = retitle(history, "edited again");
+  await api.saveGenerationHistory(history);
+  assert.equal(reads, 0, "an unchanged set must not be cloned or serialised again");
+  assert.deepEqual(posts.map(p => p.title), ["edited", "edited again"]);
+});
+
+test("a set inheriting scores from another set is re-normalized when that set changes", async () => {
+  const metrics = { fidelity: { status: "scored", score: 77 }, technicalQuality: { status: "scored", score: 70 }, brandFit: { status: "not_applicable" } };
+  const original = { id: "a", version: 1, projectId: null, title: "original", createdAt: "2026-11-25T00:00:00Z", shots: [{ id: "o", metadata: {} }] };
+  const sr = { id: "b", version: 1, projectId: null, title: "sr", createdAt: "2026-11-25T00:00:00Z", shots: [{ id: "r", metadata: { superResolution: { sourceShotId: "o", role: "result" } } }] };
+  const { api, posts } = library([original, sr]);
+  let history = await api.loadGenerationHistory();
+  await api.saveGenerationHistory(history);
+  assert.equal(posts.length, 0);
+  // Only the original set is replaced; the SR set keeps its reference.
+  history = [{ ...history[0], shots: [{ ...history[0].shots[0], ...metrics }] }, history[1]];
+  await api.saveGenerationHistory(history);
+  assert.deepEqual(posts.map(p => p.title), ["original", "sr"]);
+  assert.deepEqual(posts[1].body.shots[0].fidelity, metrics.fidelity);
 });

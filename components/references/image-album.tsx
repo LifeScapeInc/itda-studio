@@ -157,6 +157,19 @@ const Thumbnail = styled.button<{ $active: boolean; $overlay: boolean }>`
   }
 `;
 
+/** Slides this far from the current one keep their image mounted. */
+const MOUNT_RADIUS = 1;
+
+/** Runs `callback` once the browser is idle (or shortly, where idle callbacks are unsupported). */
+function whenIdle(callback: () => void) {
+  if (typeof window.requestIdleCallback === "function") {
+    const handle = window.requestIdleCallback(callback, { timeout: 1500 });
+    return () => window.cancelIdleCallback(handle);
+  }
+  const handle = window.setTimeout(callback, 200);
+  return () => window.clearTimeout(handle);
+}
+
 const Empty = styled.div`
   display: flex;
   min-height: 0;
@@ -191,6 +204,18 @@ export function ImageAlbum({
   const [internalIndex, setInternalIndex] = useState(0);
   const index = selectedIndex ?? internalIndex;
   const lastIndex = images.length - 1;
+  // The slide whose neighbours are mounted. It trails `index` until the browser is idle,
+  // so the current slide loads first and the next one is preloaded afterwards.
+  const [warmIndex, setWarmIndex] = useState<number | null>(null);
+
+  useEffect(() => whenIdle(() => setWarmIndex(index)), [index]);
+
+  // Only the current slide and its ±1 neighbours mount an image; the rest stay empty slides.
+  const isMounted = (imageIndex: number) => imageIndex === index || (
+    warmIndex !== null
+    && Math.abs(imageIndex - index) <= MOUNT_RADIUS
+    && Math.abs(imageIndex - warmIndex) <= MOUNT_RADIUS
+  );
 
   const setIndex = useCallback((nextIndex: number) => {
     setInternalIndex(nextIndex);
@@ -257,15 +282,17 @@ export function ImageAlbum({
               $overlay={overlay}
               aria-hidden={imageIndex !== index}
             >
-              <LoadingImage
+              {isMounted(imageIndex) ? <LoadingImage
                 showPlaceholder={showPlaceholder}
                 src={src}
                 alt={`${name} 레퍼런스 ${imageIndex + 1}`}
                 fill
                 unoptimized
-                priority={imageIndex === 0}
+                // Mounted slides are needed now (current) or next (idle preload), so never lazy.
+                loading="eager"
+                fetchPriority={imageIndex === index ? "high" : "low"}
                 sizes="calc(100vw - 275px)"
-              />
+              /> : null}
             </Slide>
           ))}
         </Track>
@@ -312,6 +339,7 @@ export function ImageAlbum({
                 alt=""
                 fill
                 unoptimized
+                loading="lazy"
                 sizes="64px"
               />
             </Thumbnail>

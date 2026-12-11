@@ -10,7 +10,7 @@ import { uploadFile } from "@/system/cloud/client";
 import { reportCloudError } from "@/stores/useCloudSyncStore";
 import { useCreateStore } from "@/stores/useCreateStore";
 
-const MOCK_RESULT_SRC = "/assets/sr_mockup.png";
+const MOCK_RESULT_SRC = "/assets/sr_mockup.webp";
 
 async function fetchImage(src: string): Promise<Blob> {
   const response = await fetch(src, { credentials: "same-origin" });

@@ -87,32 +87,69 @@ export function belongsToProject(history: GenerationHistorySet, projectId: strin
 }
 // Normalize retired free-generation presets when loading or saving older history.
 function normalizeHistory(history: GenerationHistorySet[]): GenerationHistorySet[] {
-    const shotsById = new Map(history.flatMap(set => set.shots.map(shot => [shot.id, shot] as const)));
+    const normalize = historyNormalizer(history);
+    return history.map(normalize);
+}
+function historyNormalizer(history: GenerationHistorySet[]) {
+    let shotsById: Map<string, LibraryGenerationShot> | undefined;
+    const shotById = (id: string) => (shotsById ??= new Map(history.flatMap(set => set.shots.map(shot => [shot.id, shot] as const)))).get(id);
     // Older SR histories omitted scores. Resolve their original (including nested SR runs),
     // falling back to the recorded source when the original history has been deleted.
     const inheritScores = (shot: LibraryGenerationShot, set: GenerationHistorySet, visited = new Set<string>()): LibraryGenerationShot => {
         const sr = shot.metadata.superResolution;
         if (!sr || (sr.role && sr.role !== "result") || visited.has(shot.id)) return shot;
         visited.add(shot.id);
-        const source = shotsById.get(sr.sourceShotId) ?? set.shots.find(item => item.metadata.superResolution?.role === "source" && item.metadata.superResolution.sourceShotId === sr.sourceShotId);
+        const source = shotById(sr.sourceShotId) ?? set.shots.find(item => item.metadata.superResolution?.role === "source" && item.metadata.superResolution.sourceShotId === sr.sourceShotId);
         if (!source || visited.has(source.id)) return shot;
         const sourceSet = history.find(item => item.shots.includes(source)) ?? set;
         const scored = inheritScores(source, sourceSet, visited);
         return { ...shot, fidelity: scored.fidelity, technicalQuality: scored.technicalQuality, brandFit: scored.brandFit };
     };
-    return history.map(set => ({ ...set, shots: set.shots.map(shot => {
+    return (set: GenerationHistorySet): GenerationHistorySet => ({ ...set, shots: set.shots.map(shot => {
             shot = inheritScores(shot, set);
             const settings = shot.metadata.generationSettings;
             return settings?.batchEntries ? { ...shot, metadata: { ...shot.metadata, generationSettings: {
                         ...settings, batchEntries: cloneBatch(settings.batchEntries),
                     } } } : shot;
-        }) }));
+        }) });
+}
+/** True when normalizing the set reads shots of other sets (an SR result whose source lives elsewhere). */
+function readsOtherSets(set: GenerationHistorySet): boolean {
+    const own = new Set(set.shots.map(shot => shot.id));
+    return set.shots.some(shot => {
+        const sr = shot.metadata.superResolution;
+        return Boolean(sr && (!sr.role || sr.role === "result") && !own.has(sr.sourceShotId));
+    });
+}
+type SavedSet = { id: string; snapshot: GenerationHistorySet; signature: string };
+/**
+ * Store updates replace only the history sets they change, so a set whose reference
+ * was already seen is not cloned, normalized or serialised again. Sets that inherit
+ * scores from other sets are always recomputed because those sets may have changed.
+ */
+const prepared = new WeakMap<GenerationHistorySet, SavedSet>();
+function savedSignature(set: GenerationHistorySet) {
+    return JSON.stringify({ ...set, version: undefined });
+}
+function prepareSave(history: GenerationHistorySet[]): SavedSet[] {
+    let normalize: ((set: GenerationHistorySet) => GenerationHistorySet) | undefined;
+    return history.map(set => {
+        const cached = prepared.get(set);
+        if (cached)
+            return cached;
+        normalize ??= historyNormalizer(history);
+        const snapshot = normalize(structuredClone(set));
+        const entry = { id: snapshot.id, snapshot, signature: savedSignature(snapshot) };
+        if (!readsOtherSets(set))
+            prepared.set(set, entry);
+        return entry;
+    });
 }
 let queue: Promise<void> = Promise.resolve();
 const baseline = new Map<string, string>();
 const versions = new Map<string, number>();
 const deleted = new Set<string>();
-let latestSnapshot: GenerationHistorySet[] = [];
+let latestSnapshot: SavedSet[] = [];
 let loading: Promise<GenerationHistorySet[]> | null = null;
 export function loadGenerationHistory(): Promise<GenerationHistorySet[]> {
     if (loading)
@@ -120,21 +157,26 @@ export function loadGenerationHistory(): Promise<GenerationHistorySet[]> {
     loading = cloudRequest<GenerationHistorySet[]>("histories").then(rows => {
         const history = normalizeHistory(rows);
         for (const h of history) {
+            const signature = savedSignature(h);
             versions.set(h.id, h.version ?? 1);
-            baseline.set(h.id, JSON.stringify({ ...h, version: undefined }));
+            baseline.set(h.id, signature);
+            // These exact objects become the store's history, so the first save can skip them.
+            if (!readsOtherSets(h))
+                prepared.set(h, { id: h.id, snapshot: h, signature });
         }
         return history;
     }).finally(() => { loading = null; });
     return loading;
 }
 export function saveGenerationHistory(history: GenerationHistorySet[]): Promise<void> {
-    const snapshot = structuredClone(history);
+    return saveSnapshot(prepareSave(history));
+}
+function saveSnapshot(snapshot: SavedSet[]): Promise<void> {
     latestSnapshot = snapshot;
     const operation = async () => {
-        for (const h of normalizeHistory(snapshot)) {
+        for (const { snapshot: h, signature } of snapshot) {
             if (deleted.has(h.id))
                 continue;
-            const signature = JSON.stringify({ ...h, version: undefined });
             if (baseline.get(h.id) === signature)
                 continue;
             const portable = await portableState({ ...h, version: versions.get(h.id) ?? h.version ?? 0 }) as GenerationHistorySet;
@@ -147,12 +189,12 @@ export function saveGenerationHistory(history: GenerationHistorySet[]): Promise<
     };
     const task = queue.catch(() => undefined).then(operation);
     queue = task;
-    void task.catch(error => reportCloudError(error, () => saveGenerationHistory(latestSnapshot)));
+    void task.catch(error => reportCloudError(error, () => saveSnapshot(latestSnapshot)));
     return task;
 }
 export async function flushHistorySaves() {
     try { await queue; }
-    catch { await saveGenerationHistory(latestSnapshot); }
+    catch { await saveSnapshot(latestSnapshot); }
 }
 export async function deleteGenerationHistory(id: string) {
     deleted.add(id);

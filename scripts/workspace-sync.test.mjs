@@ -11,15 +11,15 @@ function store() {
     for (const listener of listeners) listener();
   } };
 }
-async function setup() {
-  const create = store(), detail = store(), timers = new Map(), posts = [], errors = [];
+async function setup(prefetch) {
+  const create = store(), detail = store(), timers = new Map(), posts = [], errors = [], gets = [];
   let nextTimer = 0, block, fail = false;
   const capture = state => ({ value: state.value });
   const api = loadTs("system/cloud/workspace-sync.ts", {
     "@/stores/useCreateStore": { useCreateStore: create, captureWorkspace: capture },
     "@/stores/useDetailPageStore": { useDetailPageStore: detail, captureWorkspace: capture },
-    "./client": { portableState: async value => value, restoreState: async value => value, cloudRequest: async (_path, body) => {
-      if (!body) return { state: { value: 0 }, version: 1 };
+    "./client": { isCloudFile: value => value instanceof File, portableState: async value => value, restoreState: async value => value, cloudRequest: async (path, body) => {
+      if (!body) { gets.push(path); return { state: { value: 0 }, version: 1 }; }
       posts.push(structuredClone(body));
       if (block) { const waiting = block; block = undefined; await waiting; }
       if (fail) throw new Error("Workspace changed");
@@ -30,9 +30,9 @@ async function setup() {
   }, { URLSearchParams, document: { addEventListener() {}, removeEventListener() {} }, window: { addEventListener() {}, removeEventListener() {} },
     setTimeout: callback => { const id = ++nextTimer; timers.set(id, callback); return id; }, clearTimeout: id => timers.delete(id),
   });
-  const stop = api.installWorkspaceSync(); await settle();
+  const stop = api.installWorkspaceSync(prefetch?.(api)); await settle();
   assert.deepEqual(errors.map(entry => entry.error.message), []);
-  return { api, create, posts, errors, stop, fail: () => { fail = true; }, recover: () => { fail = false; },
+  return { api, create, detail, posts, errors, gets, stop, fail: () => { fail = true; }, recover: () => { fail = false; },
     tick: async () => { const pending = [...timers.values()]; timers.clear(); for (const callback of pending) callback(); await settle(); },
     block: () => { let release; block = new Promise(resolve => { release = resolve; }); return release; },
   };
@@ -72,5 +72,26 @@ test("explicit flush waits for both the in-flight save and the latest pending ed
   await settle(); assert.equal(s.posts.length, 1);
   release(); await flushing;
   assert.deepEqual(s.posts.map(post => post.state.value), [1, 2]);
+  s.stop();
+});
+
+test("a prefetched workspace read is applied instead of fetching it again", async () => {
+  const prefetched = new Map([["studio_cut|", Promise.resolve({ state: { value: 7 }, version: 4 })]]);
+  const s = await setup(() => prefetched);
+  assert.equal(s.create.getState().value, 7);
+  assert.deepEqual(s.gets, ["workspace?kind=detail_page"]);
+  assert.equal(prefetched.size, 0);
+  s.create.setState({ value: 8 }); await s.tick();
+  assert.deepEqual(s.posts.map(post => [post.kind, post.state.value, post.version]), [["studio_cut", 8, 4]]);
+  s.stop();
+});
+
+test("prefetchWorkspaces starts one read per expected workspace", async () => {
+  const s = await setup();
+  const before = s.gets.length;
+  const prefetched = s.api.prefetchWorkspaces([{ kind: "studio_cut", projectId: "p1" }, { kind: "detail_page", projectId: null }]);
+  await Promise.all(prefetched.values());
+  assert.deepEqual([...prefetched.keys()], ["studio_cut|p1", "detail_page|"]);
+  assert.deepEqual(s.gets.slice(before), ["workspace?kind=studio_cut&projectId=p1", "workspace?kind=detail_page"]);
   s.stop();
 });

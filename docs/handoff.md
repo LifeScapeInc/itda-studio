@@ -138,10 +138,10 @@
 
 ### 무드보드
 
-- `public/references/mood/<style>/`를 데이터 원본으로 사용한다.
+- 데이터 원본은 DB의 `moodboards`/`moodboard_items`와 R2 asset이다(`system/server/cloud-catalog.ts`). 저장소의 `public/references/`는 2026-12-09에 제거했고, 원본 파일이 필요하면 git 히스토리에서 복원한다.
 - 목록은 `ItemReferences` grid로 표시한다.
-- 상세 화면은 `<style>_render.png`에 의존하지 않고 `<style>_<n>.<ext>` 이미지와 `data/moodboard-layouts/<style>.json`을 이용해 16:9 자유형 collage를 직접 렌더링한다.
-- manifest는 `npm run moodboard:layout`으로 생성한다. 스크립트는 축소 이미지의 OKLab 평균·분산 임베딩을 스타일 전체 중심과 비교해 상대 가중치를 만들고, 가중치가 큰 이미지를 더 크고 중앙에 배치한 결정론적 결과를 기록한다.
+- 상세 화면은 `moodboard_items.layout`에 저장된 rect로 16:9 자유형 collage를 렌더링한다. rect가 없으면 `createMoodboardLayoutManifest`로 즉석 계산한다.
+- (아래는 과거 `npm run moodboard:layout` 스크립트의 배치 규칙이며, 스크립트와 `data/moodboard-layouts/`는 로컬 이미지 제거와 함께 삭제했다.) 스크립트는 축소 이미지의 OKLab 평균·분산 임베딩을 스타일 전체 중심과 비교해 상대 가중치를 만들고, 가중치가 큰 이미지를 더 크고 중앙에 배치한 결정론적 결과를 기록한다.
 - 레이아웃 계산의 기준 gap은 8px이고 스타일 이름 기반 고정 seed를 사용한다. 기존 manifest의 `weightOverride` 값은 다시 생성할 때 보존되므로 사람이 중요도를 보정할 수 있다.
 - 배치는 가장 높은 가중치 이미지를 중앙에 놓고, 다음 이미지를 기존 이미지의 변과 8px 간격으로 이어 붙이는 center-out packing 방식이다. 후보는 기존 이미지 변의 중간이 아니라 양 끝에 맞춘 위치만 생성한다.
 - 1~4번 이미지는 원점 거리와 분산 평가로 기본 골격을 만든다. 5번부터는 유효 후보가 맞닿는 기존 이미지 수를 먼저 계산하고, 가장 많은 이미지와 접촉하는 후보들만 남긴 뒤 새 면적 가중 중심과 canvas 원점 `(0.5, 0.5)` 사이의 거리, 전체 중심으로부터의 정규화된 2차 모멘트, X/Y 분산의 비등방성을 비교한다. 이전 단계의 무게중심 변화량은 평가하지 않는다.
@@ -154,8 +154,7 @@
 
 ### 가구
 
-- `public/references/furniture/<category>/`를 데이터 원본으로 사용한다.
-- 영문 디렉터리 이름을 한글 표시명으로 변환한다.
+- 데이터 원본은 DB의 `furniture_categories`/`furniture_items`와 R2 asset이다. 한글 표시명도 `furniture_categories.name`에 저장되어 있다.
 - 상세 화면은 이미지 album과 우측 resizable gallery panel로 구성한다.
 - 방향키와 gallery item으로 현재 이미지를 변경할 수 있다.
 

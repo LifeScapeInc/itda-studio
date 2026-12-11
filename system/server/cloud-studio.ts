@@ -114,28 +114,70 @@ type BookmarkRow = {
     snapshot?: LibraryGenerationShot;
     created_at: string;
 };
+/** Groups rows by key, keeping each group in the original row order. */
+function groupBy<T>(rows: T[], key: (row: T) => string | null) {
+    const groups = new Map<string | null, T[]>();
+    for (const row of rows) {
+        const k = key(row);
+        const group = groups.get(k);
+        if (group)
+            group.push(row);
+        else
+            groups.set(k, [row]);
+    }
+    return groups;
+}
+/** Maps each key to its first row, matching what `rows.find` returned. */
+function firstBy<T>(rows: T[], key: (row: T) => string | null) {
+    const first = new Map<string | null, T>();
+    for (const row of rows) {
+        const k = key(row);
+        if (!first.has(k))
+            first.set(k, row);
+    }
+    return first;
+}
+const evaluationKey = (assetId: string | null, originalId: string | null) => `${assetId}|${originalId}`;
+/** Reads product categories only for the given asset IDs, in URL-safe chunks. */
+async function productCategories(ids: Iterable<string>) {
+    const unique = [...new Set(ids)];
+    const chunks: string[][] = [];
+    for (let i = 0; i < unique.length; i += 100)
+        chunks.push(unique.slice(i, i + 100));
+    const rows = await Promise.all(chunks.map(part => list<{ id: string; product_category: string }>("assets", `id=in.(${part.join(",")})&mime_type=like.image/*&select=id,product_category`)));
+    return new Map(rows.flat().map(asset => [asset.id, asset.product_category]));
+}
 export async function loadHistories(): Promise<GenerationHistorySet[]> {
     const { owner } = cloudConfig();
-    const [all, projects, shots, inputs, evaluations, bookmarks, revisions, productAssets] = await Promise.all([
+    const inputsRequest = list<InputRow>("generation_shot_inputs", "order=position,shot_id");
+    // Categories are read only for product inputs. That request starts as soon
+    // as the inputs arrive, while the other tables are still loading.
+    const categoriesRequest = inputsRequest.then(rows => productCategories(rows.filter(i => i.role === "product").map(i => i.asset_id)));
+    const [all, projects, shots, inputs, evaluations, bookmarks, revisions, categories] = await Promise.all([
         list<HistoryRow>("generation_histories", "deleted_at=is.null&order=created_at.desc,id"), activeProjects(),
-        list<ShotRow>("generation_shots", "deleted_at=is.null&order=position,id"), list<InputRow>("generation_shot_inputs", "order=position,shot_id"),
-        list<EvaluationRow>("image_evaluations", "order=evaluated_at.desc,id"), list<BookmarkRow>("bookmarks", `user_id=eq.${owner}&order=created_at,asset_id`),
-        list<RevisionRow>("work_revisions", "is_draft=eq.true&select=id,work_id,lock_version,state&order=id"),
-        list<{ id: string; product_category: string }>("assets", "mime_type=like.image/*&select=id,product_category")
+        list<ShotRow>("generation_shots", "deleted_at=is.null&order=position,id"), inputsRequest,
+        list<EvaluationRow>("image_evaluations", "order=evaluated_at.desc,id"), list<Pick<BookmarkRow, "asset_id">>("bookmarks", `user_id=eq.${owner}&select=asset_id&order=created_at,asset_id`),
+        list<Pick<RevisionRow, "id" | "work_id" | "lock_version">>("work_revisions", "is_draft=eq.true&select=id,work_id,lock_version&order=id"),
+        categoriesRequest
     ]);
-    const categories = new Map(productAssets.map(asset => [asset.id, asset.product_category]));
     const active = new Set(projects.map(p => p.id));
+    const revisionByWork = firstBy(revisions, r => r.work_id);
+    const shotsByHistory = groupBy(shots, s => s.history_id);
+    const inputsByShot = groupBy(inputs, i => i.shot_id);
+    // Rows are newest first, so the first row per key is the newest evaluation.
+    const evaluationByImage = firstBy(evaluations, e => evaluationKey(e.asset_id, e.original_asset_id));
+    const bookmarked = new Set(bookmarks.map(b => b.asset_id));
     return all.filter(h => !h.project_id || active.has(h.project_id)).map(h => ({ id: h.id, projectId: h.project_id, title: h.title, createdAt: h.created_at,
-        version: revisions.find(r => r.work_id === h.work_id)?.lock_version ?? 1,
-        shots: shots.filter(s => s.history_id === h.id).map(s => {
+        version: revisionByWork.get(h.work_id)?.lock_version ?? 1,
+        shots: (shotsByHistory.get(h.id) ?? []).map(s => {
             const m = s.settings;
-            const sourceInputs = inputs.filter(i => i.shot_id === s.id);
+            const sourceInputs = inputsByShot.get(s.id) ?? [];
             // SR images list their SR inputs; the product they come from is kept in their settings.
             const original = sourceInputs.find(i => i.role === "product")?.asset_id ?? assetId(m.superResolution?.productImageUrl ?? "") ?? undefined;
-            const evaluation = evaluations.find(e => e.asset_id === s.asset_id && e.original_asset_id === (original ?? null));
+            const evaluation = evaluationByImage.get(evaluationKey(s.asset_id, original ?? null));
             const interrupted = !s.asset_id && (m.status === "pending" || m.status === "generating");
             return { id: m._clientId ?? s.id, label: s.label, ratio: s.ratio, resolution: s.resolution, status: s.asset_id ? "done" : interrupted ? "error" : m.status ?? "error", imageUrl: s.asset_id ? assetUrl(s.asset_id) : undefined,
-                error: interrupted ? "중단된 생성입니다. 다시 생성해 주세요." : m.error, bookmarked: bookmarks.some(b => b.asset_id === s.asset_id),
+                error: interrupted ? "중단된 생성입니다. 다시 생성해 주세요." : m.error, bookmarked: s.asset_id !== null && bookmarked.has(s.asset_id),
                 fidelity: evaluation?.fidelity_status ? (evaluation.fidelity_status === "scored" ? { status: "scored", score: Number(evaluation.fidelity), modelVersion: evaluation.fidelity_version! } : { status: evaluation.fidelity_status, reason: evaluation.fidelity_reason! }) : undefined,
                 technicalQuality: evaluation?.tq_status ? (evaluation.tq_status === "scored" ? { status: "scored", score: Number(evaluation.tq), modelVersion: evaluation.tq_version! } : { status: evaluation.tq_status, reason: evaluation.tq_reason! }) : undefined,
                 brandFit: !getGenerationBrand(m) ? { status: "not_applicable", reason: "브랜드 미지정" } : evaluation?.bf_status ? (evaluation.bf_status === "scored" ? { status: "scored", score: Number(evaluation.bf), modelVersion: evaluation.bf_version! } : { status: evaluation.bf_status, reason: evaluation.bf_reason! }) : undefined,
@@ -228,7 +270,8 @@ type ProjectRow = {
 };
 export async function loadCases() {
     const [cases, projects] = await Promise.all([list<CaseRow>("request_cases", "order=created_at.desc,id"), list<ProjectRow>("projects", "deleted_at=is.null&order=created_at.desc,id")]);
-    return cases.map(c => ({ ...c.request_data, id: c.external_case_id ?? c.id, email: c.email, name: c.customer_name, case_name: c.name, delivery_due_date: c.delivery_due_date, status: c.status, service_label: c.service_label, project_exists: projects.some(p => p.case_id === c.id), project_id: projects.find(p => p.case_id === c.id)?.id ?? null }));
+    const projectByCase = firstBy(projects, p => p.case_id);
+    return cases.map(c => ({ ...c.request_data, id: c.external_case_id ?? c.id, email: c.email, name: c.customer_name, case_name: c.name, delivery_due_date: c.delivery_due_date, status: c.status, service_label: c.service_label, project_exists: projectByCase.has(c.id), project_id: projectByCase.get(c.id)?.id ?? null }));
 }
 export async function loadProjects(): Promise<StudioProject[]> {
     const [projects, cases, histories, works] = await Promise.all([list<ProjectRow>("projects", "deleted_at=is.null&order=created_at.desc,id"), list<CaseRow>("request_cases", "order=id"), list<HistoryRow>("generation_histories", "deleted_at=is.null&order=created_at.desc,id"), list<{
@@ -237,11 +280,14 @@ export async function loadProjects(): Promise<StudioProject[]> {
             kind: string;
             created_at: string;
         }>("project_works", "deleted_at=is.null&order=created_at.desc,id")]);
+    const caseById = firstBy(cases, c => c.id);
+    const historyByWork = firstBy(histories, h => h.work_id);
+    const worksByProject = groupBy(works, w => w.project_id);
     return projects.map(p => {
-        const c = cases.find(c => c.id === p.case_id);
+        const c = p.case_id === null ? undefined : caseById.get(p.case_id);
         return { id: p.id, projectName: p.name, workType: p.work_type, stage: p.stage, manager: p.manager, company: p.company, email: p.email, deliveryDueDate: p.delivery_due_date,
             sourceCase: c?.request_data ?? null, sourceCaseKey: c ? getCaseKey(c.request_data) : null, previewImages: [], createdAt: p.created_at, updatedAt: p.updated_at,
-            workHistory: works.filter(w => w.project_id === p.id).map(w => ({ id: histories.find(h => h.work_id === w.id)?.id ?? w.id, kind: w.kind === "studio_cut" ? "generated_image" : "detail_page", createdAt: w.created_at })) };
+            workHistory: (worksByProject.get(p.id) ?? []).map(w => ({ id: historyByWork.get(w.id)?.id ?? w.id, kind: w.kind === "studio_cut" ? "generated_image" : "detail_page", createdAt: w.created_at })) };
     });
 }
 export async function createProject(input: ManualProjectInput, sourceCase?: IntegrationCase, id = crypto.randomUUID()) {
@@ -267,7 +313,8 @@ type BrandAssetRow = {
 };
 export async function loadBrands(): Promise<BrandCollection[]> {
     const [brands, images] = await Promise.all([list<BrandRow>("brands", "deleted_at=is.null&order=created_at.desc,id"), list<BrandAssetRow>("brand_assets", "order=position,asset_id")]);
-    return brands.map(b => ({ id: b.id, name: b.name, version: b.lock_version, createdAt: b.created_at, updatedAt: b.updated_at, images: images.filter(i => i.brand_id === b.id).map(i => ({ id: i.asset_id, name: i.name, imageUrl: assetUrl(i.asset_id), caseType: i.case_type ?? undefined })) }));
+    const imagesByBrand = groupBy(images, i => i.brand_id);
+    return brands.map(b => ({ id: b.id, name: b.name, version: b.lock_version, createdAt: b.created_at, updatedAt: b.updated_at, images: (imagesByBrand.get(b.id) ?? []).map(i => ({ id: i.asset_id, name: i.name, imageUrl: assetUrl(i.asset_id), caseType: i.case_type ?? undefined })) }));
 }
 export async function saveBrand(brand: BrandCollection, expected: number) {
     uuid.parse(brand.id);
@@ -309,10 +356,11 @@ export async function saveWorkspace(kind: string, projectId: string | null, stat
 }
 export async function loadBookmarks() {
     const { owner } = cloudConfig();
-    const [bookmarks, histories] = await Promise.all([list<BookmarkRow>("bookmarks", `user_id=eq.${owner}&order=created_at.desc,asset_id`), loadHistories()]);
+    const bookmarks = await list<BookmarkRow>("bookmarks", `user_id=eq.${owner}&order=created_at.desc,asset_id`);
+    // Live shots are only needed for bookmarks without a saved snapshot.
+    const shots = bookmarks.some(isPendingBookmark) ? shotsByImage(await loadHistories()) : new Map<string | null, LibraryGenerationShot>();
     return bookmarks.map(b => {
-        const live = histories.flatMap(h => h.shots).find(s => s.imageUrl === assetUrl(b.asset_id));
-        const snapshot = b.snapshot && Object.keys(b.snapshot).length ? b.snapshot : live;
+        const snapshot = isPendingBookmark(b) ? shots.get(assetUrl(b.asset_id)) : b.snapshot;
         return { ...snapshot, id: `bookmark:${b.asset_id}`, label: snapshot?.label ?? "저장한 이미지", ratio: snapshot?.ratio ?? "original", resolution: snapshot?.resolution ?? "", status: "done", bookmarked: true, imageUrl: assetUrl(b.asset_id), metadata: snapshot?.metadata ?? { finalPrompt: "", generatedAt: b.created_at, aiModel: "", variationType: "", quality: "", editMode: "", light: "", mood: "", props: [], additionalDirection: "", imageSize: "" } } as LibraryGenerationShot;
     });
 }
@@ -355,17 +403,48 @@ export async function deleteMaskPair(id: string) {
     await db(`mask_pairs?workspace_id=eq.${workspace}&id=eq.${uuid.parse(id)}&deleted_at=is.null`, { method: "PATCH", body: JSON.stringify({ deleted_at: new Date().toISOString() }) });
 }
 export async function removeBookmark(id: string) { const { workspace, owner } = cloudConfig(); await db(`bookmarks?workspace_id=eq.${workspace}&user_id=eq.${owner}&asset_id=eq.${uuid.parse(id)}`, { method: "DELETE" }); }
+const isPendingBookmark = (b: BookmarkRow) => !b.snapshot || !Object.keys(b.snapshot).length;
+/** Maps image URL to the first shot that shows it, as a flatMap + find did. */
+function shotsByImage(histories: GenerationHistorySet[]) {
+    return firstBy(histories.flatMap(h => h.shots), s => s.imageUrl ?? null);
+}
+// Bookmarks saved through saveHistory always carry a snapshot, so only rows
+// imported without one need it filled in. After a check, later saves on this
+// instance skip it until the TTL ends. The TTL bounds how long rows imported
+// elsewhere wait for their first check.
+const BOOKMARK_CHECK_TTL_MS = 10 * 60 * 1000;
+let bookmarkCheck: { key: string; at: number; running?: Promise<void> } | null = null;
 async function preserveImportedBookmarks() {
     const { workspace, owner } = cloudConfig();
-    const bookmarks = await list<BookmarkRow>("bookmarks", `user_id=eq.${owner}&order=asset_id`);
-    const pending = bookmarks.filter(b => !b.snapshot || !Object.keys(b.snapshot).length);
-    if (!pending.length)
-        return;
-    const histories = await loadHistories();
-    for (const bookmark of pending) {
-        const shot = histories.flatMap(h => h.shots).find(s => s.imageUrl === assetUrl(bookmark.asset_id));
-        if (shot)
-            await db(`bookmarks?workspace_id=eq.${workspace}&user_id=eq.${owner}&asset_id=eq.${bookmark.asset_id}`, { method: "PATCH", body: JSON.stringify({ snapshot: shot }) });
+    const key = `${workspace}:${owner}`;
+    if (bookmarkCheck?.key === key && (bookmarkCheck.running || Date.now() - bookmarkCheck.at < BOOKMARK_CHECK_TTL_MS))
+        return bookmarkCheck.running;
+    const check = { key, at: Date.now(), running: undefined as Promise<void> | undefined };
+    check.running = (async () => {
+        const bookmarks = await list<BookmarkRow>("bookmarks", `user_id=eq.${owner}&order=asset_id`);
+        const pending = bookmarks.filter(isPendingBookmark);
+        if (!pending.length)
+            return;
+        const shots = shotsByImage(await loadHistories());
+        for (const bookmark of pending) {
+            const shot = shots.get(assetUrl(bookmark.asset_id));
+            if (shot)
+                await db(`bookmarks?workspace_id=eq.${workspace}&user_id=eq.${owner}&asset_id=eq.${bookmark.asset_id}`, { method: "PATCH", body: JSON.stringify({ snapshot: shot }) });
+        }
+    })();
+    bookmarkCheck = check;
+    try {
+        await check.running;
+        check.at = Date.now();
+    }
+    catch (error) {
+        // A failed check is retried on the next save.
+        if (bookmarkCheck === check)
+            bookmarkCheck = null;
+        throw error;
+    }
+    finally {
+        check.running = undefined;
     }
 }
 

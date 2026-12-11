@@ -1,7 +1,7 @@
 "use client";
 import { useCreateStore, captureWorkspace as captureCreate, type CreateWorkspaceSnapshot } from "@/stores/useCreateStore";
 import { useDetailPageStore, captureWorkspace as captureDetail, type DetailWorkspaceSnapshot } from "@/stores/useDetailPageStore";
-import { cloudRequest, portableState, restoreState } from "./client";
+import { cloudRequest, isCloudFile, portableState, restoreState } from "./client";
 import { flushHistorySaves } from "@/system/create/generation-library";
 import { reportCloudError, useCloudSyncStore } from "@/stores/useCloudSyncStore";
 const workspaceFlushes = new Set<() => Promise<void>>();
@@ -21,14 +21,49 @@ type Slot = {
     version: number;
     loaded: boolean;
     loading?: Promise<void>;
-    pending?: unknown;
+    /** The latest unsaved snapshot with its already computed signature. */
+    pending?: { value: unknown; signature: string };
     timer?: ReturnType<typeof setTimeout>;
     queue: Promise<void>;
     saving?: boolean;
     paused?: boolean;
     observed?: string;
+    /** The capture behind `observed`; an identical capture skips re-serialising. */
+    observedCapture?: Record<string, unknown>;
     saved?: string;
 };
+/** Captures are rebuilt on every store update; their fields keep identity until they change. */
+function sameCapture(next: unknown, previous: Record<string, unknown> | undefined) {
+    if (!previous || !next || typeof next !== "object")
+        return false;
+    const keys = Object.keys(next);
+    return keys.length === Object.keys(previous).length
+        && keys.every(key => key in previous && Object.is((next as Record<string, unknown>)[key], previous[key]));
+}
+function asCapture(value: unknown) {
+    return value && typeof value === "object" ? value as Record<string, unknown> : undefined;
+}
+export type WorkspacePrefetch = Map<string, Promise<{ state: unknown; version: number }>>;
+function workspacePath(kind: Adapter["kind"], projectId: string | null) {
+    const search = new URLSearchParams({ kind });
+    if (projectId)
+        search.set("projectId", projectId);
+    return `workspace?${search}`;
+}
+/**
+ * Starts the workspace reads before the (slower) history load finishes.
+ * installWorkspaceSync consumes a matching response instead of fetching again;
+ * applying it still waits until the sync is installed, after histories load.
+ */
+export function prefetchWorkspaces(targets: { kind: Adapter["kind"]; projectId: string | null }[]): WorkspacePrefetch {
+    const prefetched: WorkspacePrefetch = new Map();
+    for (const { kind, projectId } of targets) {
+        const task = cloudRequest<{ state: unknown; version: number }>(workspacePath(kind, projectId));
+        void task.catch(() => undefined);
+        prefetched.set(`${kind}|${projectId ?? ""}`, task);
+    }
+    return prefetched;
+}
 function knownState(value: unknown, example: unknown) {
     const source = value as Record<string, unknown>;
     return Object.fromEntries(Object.keys(example as object).filter(key => key in source).map(key => [key, source[key]]));
@@ -36,13 +71,13 @@ function knownState(value: unknown, example: unknown) {
 function durable(value: unknown): unknown {
     if (Array.isArray(value))
         return value.map(durable);
-    if (value instanceof File)
+    if (isCloudFile(value))
         return value;
     if (value && typeof value === "object")
         return Object.fromEntries(Object.entries(value).filter(([k]) => !['isGenerating', 'isPlanning', 'isTemplatePlanning', 'isPageGenerating', 'planningProgressStage', 'planningStartedAt', 'templatePlanningStartedAt', 'pageGenerationStartedAt'].includes(k)).map(([k, v]) => [k, durable(v)]));
     return value;
 }
-export function installWorkspaceSync() {
+export function installWorkspaceSync(prefetched?: WorkspacePrefetch) {
     const fileIds = new WeakMap<File, number>();
     let nextFileId = 0;
     const signature = (snapshot: unknown) => JSON.stringify(durable(snapshot), (_key, value) => {
@@ -89,9 +124,9 @@ export function installWorkspaceSync() {
             }
             if (!slot.loaded || !slot.pending || slot.saving || slot.paused)
                 return slot.queue;
-            const snapshot = slot.pending;
+            const pending = slot.pending;
+            const { value: snapshot, signature: snapshotSignature } = pending;
             slot.pending = undefined;
-            const snapshotSignature = signature(snapshot);
             if (snapshotSignature === slot.saved) return slot.queue;
             slot.saving = true;
             const task = (async () => {
@@ -103,7 +138,7 @@ export function installWorkspaceSync() {
                 slot.version = result.version;
                 slot.saved = snapshotSignature;
             })().catch(error => {
-                slot.pending ??= snapshot;
+                slot.pending ??= pending;
                 // A stale version must not be resubmitted on every store update.
                 // Retain local edits and wait for the existing explicit retry UI.
                 slot.paused = true;
@@ -127,13 +162,13 @@ export function installWorkspaceSync() {
                 return slot.loading;
             useCloudSyncStore.setState(s => ({ restoring: s.restoring + 1 }));
             slot.loading = (async () => {
-                const search = new URLSearchParams({ kind: adapter.kind });
-                if (projectId)
-                    search.set("projectId", projectId);
-                const response = await cloudRequest<{
+                const key = `${adapter.kind}|${projectId ?? ""}`;
+                const early = prefetched?.get(key);
+                prefetched?.delete(key);
+                const response = await (early ?? cloudRequest<{
                     state: unknown;
                     version: number;
-                }>(`workspace?${search}`);
+                }>(workspacePath(adapter.kind, projectId)));
                 if (disposed)
                     return;
                 const snapshot = response.state ? await restoreState(response.state) : null;
@@ -150,6 +185,7 @@ export function installWorkspaceSync() {
                 slot.loaded = true;
                 const current = adapter.project() === projectId ? adapter.capture() : snapshot;
                 slot.observed = signature(current);
+                slot.observedCapture = asCapture(current);
                 slot.saved = slot.observed;
             })().catch(error => { reportCloudError(error, () => load(projectId)); throw error; }).finally(() => { slot.loading = undefined; useCloudSyncStore.setState(s => ({ restoring: Math.max(0, s.restoring - 1) })); });
             return slot.loading;
@@ -168,10 +204,13 @@ export function installWorkspaceSync() {
             if (!slot.loaded)
                 return;
             const snapshot = adapter.capture();
+            // Most store updates touch fields outside the workspace snapshot.
+            if (sameCapture(snapshot, slot.observedCapture)) return;
+            slot.observedCapture = asCapture(snapshot);
             const nextSignature = signature(snapshot);
             if (nextSignature === slot.observed) return;
             slot.observed = nextSignature;
-            slot.pending = snapshot;
+            slot.pending = { value: snapshot, signature: nextSignature };
             if (slot.paused) return;
             if (slot.timer)
                 clearTimeout(slot.timer);

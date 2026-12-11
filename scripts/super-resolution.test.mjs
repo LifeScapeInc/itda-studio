@@ -78,7 +78,7 @@ test("mock SR bypasses the endpoint, closes back to the editor and can run again
     "@/system/create/super-resolution": { SUPER_RESOLUTION_SCALE: 2, requestSuperResolution: async () => { requests++; return png(); } },
   }, { URL: { createObjectURL: () => "blob:real", revokeObjectURL: url => revoked.push(url) } });
   await store.getState().runSuperResolution("shot", "/original.png", true);
-  assert.equal(store.getState().results.shot.src, "/assets/sr_mockup.png");
+  assert.equal(store.getState().results.shot.src, "/assets/sr_mockup.webp");
   assert.equal(store.getState().results.shot.open, true);
   assert.equal(requests, 0);
   store.getState().closeResult("shot");
