@@ -4,18 +4,23 @@ import { callBrandAnalysis } from "@/system/server/brand-analysis";
 import { requireCloudSession, checkMutationOrigin, cloudResponseError, cloudConfig, db } from "@/system/server/cloud-db";
 import * as studio from "@/system/server/cloud-studio";
 import { loadUsage } from "@/system/server/cloud-usage";
-import type { GenerationHistorySet } from "@/system/create/generation-library";
+import type { GenerationHistorySet, GenerationInputImage } from "@/system/create/generation-library";
 import type { BrandCollection } from "@/system/brand/brand-library";
 import type { IntegrationCase } from "@/system/integrations/cases";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 const uuid = z.uuid();
 const kind = z.enum(["studio_cut", "detail_page"]);
+// Every client input kind must pass, or the whole history save (and its bookmarks) is rejected.
+const inputKind = z.enum(["product", "reference", "sr-source", "sr-source-mask", "sr-reference", "sr-reference-mask"]);
+type MissingInputKind = Exclude<GenerationInputImage["kind"], z.infer<typeof inputKind>>;
+const inputKindsCovered: [MissingInputKind] extends [never] ? true : MissingInputKind = true;
+void inputKindsCovered;
 const fidelity = z.discriminatedUnion("status", [
     z.object({ status: z.literal("scored"), score: z.number().min(0).max(100), modelVersion: z.string().min(1) }),
     z.object({ status: z.literal("unavailable"), reason: z.string() }), z.object({ status: z.literal("not_applicable"), reason: z.string() })
 ]);
-const historySchema = z.object({ id: uuid, projectId: uuid.nullish(), version: z.number().int().nonnegative().optional(), title: z.string().min(1).max(300), createdAt: z.iso.datetime({ offset: true }), shots: z.array(z.object({ id: z.string().min(1).max(300), label: z.string(), ratio: z.enum(["1:1", "3:4", "4:5", "9:16", "16:9", "3:2", "original"]), resolution: z.string(), status: z.enum(["pending", "generating", "done", "error"]), imageUrl: z.string().optional(), error: z.string().optional(), bookmarked: z.boolean(), fidelity: fidelity.optional(), technicalQuality: fidelity.optional(), metadata: z.object({ finalPrompt: z.string(), generatedAt: z.string(), aiModel: z.string(), variationType: z.string(), quality: z.string(), editMode: z.string(), light: z.string(), mood: z.string(), props: z.array(z.string()), additionalDirection: z.string(), imageSize: z.string(), inputImages: z.array(z.object({ kind: z.enum(["product", "reference"]), label: z.string(), imageUrl: z.string() })).optional() }).passthrough() }).passthrough()).max(200) });
+const historySchema = z.object({ id: uuid, projectId: uuid.nullish(), version: z.number().int().nonnegative().optional(), title: z.string().min(1).max(300), createdAt: z.iso.datetime({ offset: true }), shots: z.array(z.object({ id: z.string().min(1).max(300), label: z.string(), ratio: z.enum(["1:1", "3:4", "4:5", "9:16", "16:9", "3:2", "original"]), resolution: z.string(), status: z.enum(["pending", "generating", "done", "error"]), imageUrl: z.string().optional(), error: z.string().optional(), bookmarked: z.boolean(), fidelity: fidelity.optional(), technicalQuality: fidelity.optional(), metadata: z.object({ finalPrompt: z.string(), generatedAt: z.string(), aiModel: z.string(), variationType: z.string(), quality: z.string(), editMode: z.string(), light: z.string(), mood: z.string(), props: z.array(z.string()), additionalDirection: z.string(), imageSize: z.string(), inputImages: z.array(z.object({ kind: inputKind, label: z.string(), imageUrl: z.string() })).optional() }).passthrough() }).passthrough()).max(200) });
 const brandSchema = z.object({ id: uuid, name: z.string().trim().min(1).max(120), version: z.number().int().positive(), createdAt: z.string(), updatedAt: z.string(), images: z.array(z.object({ id: z.string(), name: z.string(), imageUrl: z.string(), caseType: z.enum(["positive", "negative"]).optional() })).max(300) });
 const projectSchema = z.object({ projectName: z.string().trim().min(1).max(300), workType: kind, stage: z.enum(["draft", "final"]), manager: z.string().optional(), company: z.string().optional(), email: z.string().optional(), deliveryDueDate: z.string().nullable().optional() });
 const maskPairSchema = z.object({ id: uuid, name: z.string().trim().min(1).max(300), side: z.enum(["target", "reference"]), imageUrl: z.string(), maskUrl: z.string(), maskWidth: z.number().int().positive().max(8192), maskHeight: z.number().int().positive().max(8192) });
