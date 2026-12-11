@@ -30,7 +30,7 @@ const OPTION_HEIGHT = 30;
 const MENU_HEIGHT = SUPER_RESOLUTION_SCALES.length * OPTION_HEIGHT + 8;
 
 /** Output scale picker (x1/x2/x4), same listbox behaviour as the batch generation dropdowns. */
-export function ScaleDropdown({ value, onChange, disabled = false, label }: { value: SuperResolutionScale; onChange: (value: SuperResolutionScale) => void; disabled?: boolean; label: string }) {
+export function ScaleDropdown({ value, onChange, disabled = false, label, describedBy }: { value: SuperResolutionScale; onChange: (value: SuperResolutionScale) => void; disabled?: boolean; label: string; describedBy?: string }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -55,7 +55,7 @@ export function ScaleDropdown({ value, onChange, disabled = false, label }: { va
   }, [position]);
   const last = SUPER_RESOLUTION_SCALES.length - 1;
   return <>
-    <Trigger ref={trigger} type="button" role="combobox" aria-label={label} aria-expanded={Boolean(position)} aria-controls={position ? id : undefined} aria-activedescendant={position ? `${id}-${active}` : undefined} aria-haspopup="listbox" disabled={disabled}
+    <Trigger ref={trigger} type="button" role="combobox" aria-label={label} aria-expanded={Boolean(position)} aria-controls={position ? id : undefined} aria-activedescendant={position ? `${id}-${active}` : undefined} aria-haspopup="listbox" aria-describedby={describedBy} disabled={disabled}
       onClick={() => position ? close() : open()} onBlur={close}
       onKeyDown={event => {
         if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {

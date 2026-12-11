@@ -5,8 +5,7 @@ import { createPortal } from "react-dom";
 import styled from "styled-components";
 import { FolderOpen, Save, X } from "lucide-react";
 import { TooltipCaption, TooltipIconAction } from "@/components/ui/tooltip-icon-action";
-import { PrimaryIconButton } from "@/components/ui/primary-icon-button";
-import { EditableTitle } from "@/components/ui/editable-title";
+import { PrimaryIconButton } from "@/components/ui/primary-icon-button";import { EditableTitle } from "@/components/ui/editable-title";
 import { EMPTY_UPSCALE_DRAFT, upscaleBlocker, useUpscaleStore } from "@/stores/useUpscaleStore";
 import { maskHasSelection, SELECTION_TOOLS, selectionMode, type MaskBitmap } from "@/system/create/upscale-mask";
 import { decodeStoredMask, type MaskCollectionEntry } from "@/system/create/mask-collection";
@@ -30,10 +29,10 @@ const Segments = styled.div`
 `;
 const SEGMENT_STYLE_4: CSSProperties = { width: 140, flexShrink: 0 };
 const SEGMENT_STYLE_2: CSSProperties = { width: 68, flexShrink: 0 };
-function SegmentPicker<T extends string>({ label, value, items, onChange }: {
-  label: string; value: T; items: readonly { value: T; label: string; icon: string }[]; onChange: (value: T) => void;
+function SegmentPicker<T extends string>({ label, value, items, onChange, describedBy }: {
+  label: string; value: T; items: readonly { value: T; label: string; icon: string }[]; onChange: (value: T) => void; describedBy?: string;
 }) {
-  return <Segments role="radiogroup" aria-label={label} style={items.length === 4 ? SEGMENT_STYLE_4 : items.length === 2 ? SEGMENT_STYLE_2 : undefined} onKeyDown={event => {
+  return <Segments role="radiogroup" aria-label={label} aria-describedby={describedBy} style={items.length === 4 ? SEGMENT_STYLE_4 : items.length === 2 ? SEGMENT_STYLE_2 : undefined} onKeyDown={event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const index = items.findIndex(item => item.value === value);
@@ -46,8 +45,54 @@ const Check = styled.label`
   display: inline-flex; min-width: 0; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; line-height: 20px; cursor: pointer;
   input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--color-main-primary); cursor: inherit; }
 `;
-function Checkbox({ children, ...props }: ComponentProps<"input">) {
-  return <Check><input {...props} type="checkbox" />{children}</Check>;
+/**
+ * Shows `caption` as a hover/focus tooltip under the anchor (an option's label text), left-aligned with it,
+ * like TooltipIconAction.
+ */
+function useCaption<T extends HTMLElement>(caption: string) {
+  const ref = useRef<T>(null);
+  const id = useId();
+  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+  const show = () => {
+    const rect = ref.current?.getBoundingClientRect();
+    if (rect) setPosition({ top: rect.bottom + 6, left: Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - 288)) });
+  };
+  const hide = () => setPosition(null);
+  useEffect(() => {
+    if (!position) return;
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") hide(); };
+    window.addEventListener("keydown", escape); window.addEventListener("resize", hide); window.addEventListener("scroll", hide, true);
+    return () => { window.removeEventListener("keydown", escape); window.removeEventListener("resize", hide); window.removeEventListener("scroll", hide, true); };
+  }, [position]);
+  return {
+    ref,
+    hover: { onMouseEnter: show, onMouseLeave: hide },
+    focus: { onFocus: show, onBlur: hide },
+    describedBy: id,
+    // Always in the DOM for aria-describedby; shown as a tooltip only while hovered or focused.
+    tooltip: <>
+      <span id={id} hidden>{caption}</span>
+      {position && createPortal(<TooltipCaption $multiline role="tooltip" style={position}>{caption}</TooltipCaption>, document.body)}
+    </>,
+  };
+}
+/**
+ * An option row (label left, control right) whose label shows `caption` on hover. Keyboard focus does not
+ * show it: the segment buttons and the 배율 menu open their own tooltip or list there. The control gets the
+ * caption through aria-describedby instead.
+ */
+function CaptionedRow({ label, caption, children }: { label: string; caption: string; children: (describedBy: string) => ReactNode }) {
+  const { ref, hover, describedBy, tooltip } = useCaption<HTMLSpanElement>(caption);
+  return <OptionRow>
+    <CaptionLabel ref={ref} {...hover}>{label}</CaptionLabel>
+    {children(describedBy)}{tooltip}
+  </OptionRow>;
+}
+/** A tool-option checkbox (box left, label right) that shows `caption` on hover and focus. */
+function CaptionedCheckbox({ caption, children, ...props }: ComponentProps<"input"> & { caption: string }) {
+  // Hovering the label text shows the caption; the box itself does not. Keyboard focus still shows it.
+  const { ref, hover, focus, describedBy, tooltip } = useCaption<HTMLSpanElement>(caption);
+  return <><Check {...focus}><input {...props} type="checkbox" aria-describedby={describedBy} /><CaptionLabel ref={ref} {...hover}>{children}</CaptionLabel></Check>{tooltip}</>;
 }
 const Body = styled.div`display: flex; flex: 1; min-height: 0; flex-direction: column;`;
 /** Only the options between the title and the run button scroll; both stay in place. */
@@ -62,10 +107,13 @@ const Section = styled.section`
   & + & { border-top: 1px solid var(--color-border); }
   h4 { margin: 0; font-size: 13px; font-weight: 500; }
 `;
+/** Label left, the 참고 이미지 슬롯 (when on) in the middle, and the checkbox at the right end. */
 const ReferenceRow = styled.div`
   display: flex; align-items: center; gap: 8px; min-height: 28px;
   > label { flex: none; }
 `;
+const ReferenceLabel = styled.label`margin-right: auto; font-size: 13px; font-weight: 500; line-height: 20px; cursor: pointer;`;
+const ReferenceToggle = styled.input`width: 16px; height: 16px; margin: 0 6px 0 0; flex: none; accent-color: var(--color-main-primary); cursor: pointer;`;
 const Slot = styled.div`
   display: flex; height: 26px; flex: 1; align-items: center; min-width: 0; padding-left: 8px;
   border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-surface);
@@ -74,6 +122,8 @@ const Slot = styled.div`
   > button:last-child { border-radius: 0 3px 3px 0; }
 `;
 const OptionRow = styled.div`display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; > span { color: var(--color-label-studio-comment); font-size: 12px; }`;
+/** An option label that explains itself on hover (see useCaption). */
+const CaptionLabel = styled.span`cursor: help;`;
 /** An option row whose label sits left and whose checkbox sits where the 배율 dropdown does. */
 const CheckRow = styled.label`
   display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; min-height: 28px; cursor: pointer;
@@ -83,28 +133,14 @@ const CheckRow = styled.label`
 `;
 /** A checkbox option that shows its caption as a hover/focus tooltip, like TooltipIconAction. */
 function CaptionedCheck({ label, caption, ...props }: Omit<ComponentProps<"input">, "type"> & { label: string; caption: string }) {
-  const ref = useRef<HTMLLabelElement>(null);
-  const id = useId();
-  const [position, setPosition] = useState<{ top: number; right: number } | null>(null);
-  const show = () => {
-    const rect = ref.current?.getBoundingClientRect();
-    if (rect) setPosition({ top: rect.bottom + 6, right: Math.min(Math.max(8, window.innerWidth - rect.right), Math.max(8, window.innerWidth - 288)) });
-  };
-  const hide = () => setPosition(null);
-  useEffect(() => {
-    if (!position) return;
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") hide(); };
-    window.addEventListener("keydown", escape); window.addEventListener("resize", hide); window.addEventListener("scroll", hide, true);
-    return () => { window.removeEventListener("keydown", escape); window.removeEventListener("resize", hide); window.removeEventListener("scroll", hide, true); };
-  }, [position]);
+  // Hovering the label text shows the caption; the box itself does not. Keyboard focus still shows it.
+  const { ref, hover, focus, describedBy, tooltip } = useCaption<HTMLSpanElement>(caption);
   return <>
-    <CheckRow ref={ref} data-disabled={props.disabled || undefined} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
-      <span>{label}</span>
-      <input {...props} type="checkbox" aria-describedby={id} />
+    <CheckRow {...focus} data-disabled={props.disabled || undefined}>
+      <CaptionLabel ref={ref} {...hover}>{label}</CaptionLabel>
+      <input {...props} type="checkbox" aria-describedby={describedBy} />
     </CheckRow>
-    {/* Always in the DOM for aria-describedby; shown as a tooltip only while hovered or focused. */}
-    <span id={id} hidden>{caption}</span>
-    {position && createPortal(<TooltipCaption $multiline role="tooltip" style={position}>{caption}</TooltipCaption>, document.body)}
+    {tooltip}
   </>;
 }
 const Options = styled.div`display: flex; flex-direction: column; gap: 12px; min-height: 146px; > label { font-weight: 400; }`;
@@ -121,17 +157,18 @@ const Tolerance = styled.div`
 const ToleranceValue = styled.button`width: 48px; min-height: 20px; padding: 0; border: 0; background: transparent; color: var(--color-label-studio-black); font: inherit; text-align: right; cursor: text; font-variant-numeric: tabular-nums;`;
 const ToleranceInput = styled.input`width: 56px; height: 20px; padding: 0 3px; border: 1px solid var(--color-main-primary); border-radius: 3px; background: var(--color-surface); color: var(--color-label-studio-black); font: inherit; text-align: right; appearance: textfield; &::-webkit-inner-spin-button, &::-webkit-outer-spin-button { appearance: none; margin: 0; }`;
 
-function ColorTolerance({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+function ColorTolerance({ value, onChange, caption }: { value: number; onChange: (value: number) => void; caption: string }) {
+  const { ref, hover, focus, describedBy, tooltip } = useCaption<HTMLSpanElement>(caption);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const commit = () => {
     if (draft.trim() && Number.isFinite(Number(draft))) onChange(Math.max(0, Math.min(255, Math.round(Number(draft)))));
     setEditing(false);
   };
-  return <Tolerance><span>색의 오차{editing
+  return <Tolerance {...focus}><span><CaptionLabel ref={ref} {...hover}>색의 오차</CaptionLabel>{editing
     ? <ToleranceInput autoFocus type="number" min={0} max={255} step={1} aria-label="색의 오차 직접 입력" value={draft} onFocus={event => event.currentTarget.select()} onChange={event => setDraft(event.target.value)} onBlur={commit} onKeyDown={event => { event.stopPropagation(); if (event.key === "Enter") { event.preventDefault(); commit(); } if (event.key === "Escape") { event.preventDefault(); setEditing(false); } }} />
     : <ToleranceValue type="button" aria-label={`색의 오차 ${value}, 직접 입력`} onClick={() => { setDraft(String(value)); setEditing(true); }}>{value.toFixed(1)}</ToleranceValue>}
-  </span><input type="range" aria-label="색의 오차" min="0" max="255" step="1" value={value} style={{ "--tolerance-progress": `${value / 255 * 100}%` } as CSSProperties} onChange={event => onChange(Number(event.target.value))} /></Tolerance>;
+  </span><input type="range" aria-label="색의 오차" aria-describedby={describedBy} min="0" max="255" step="1" value={value} style={{ "--tolerance-progress": `${value / 255 * 100}%` } as CSSProperties} onChange={event => onChange(Number(event.target.value))} />{tooltip}</Tolerance>;
 }
 const Masks = styled.div`display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; figure { margin: 0; min-width: 0; } figcaption { display: flex; min-height: 28px; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 8px; font-size: 12px; } figcaption > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } canvas { display: block; width: 100%; aspect-ratio: 1; background: #000; border-radius: 4px; object-fit: contain; }`;
 const MaskActions = styled.span`display: flex; flex: none; align-items: center; > button { width: 24px; height: 24px; flex-basis: 24px; } svg { width: 15px; height: 15px; }`;
@@ -165,6 +202,16 @@ const modes = [
   { value: "subtract", label: "해제", icon: "subtract" }, { value: "intersect", label: "부분 선택", icon: "intersect" },
 ] as const;
 const lassoMethods = [{ value: "single", label: "한 번에 조작", icon: "single" }, { value: "multiple", label: "여러 번 조작", icon: "multiple" }] as const;
+/** Hover captions of the selection tool options and 배율. */
+const CAPTIONS = {
+  mode: "새로 그린 영역을 기존 선택에 대체·추가·해제하거나 겹치는 부분만 남깁니다.",
+  lassoMethod: "한 번의 드래그로 그릴지, 여러 번 이어 그린 뒤 확정할지 정합니다.",
+  antialias: "선택 영역의 가장자리를 부드럽게 처리해 계단 현상을 줄입니다.",
+  tolerance: "값이 클수록 클릭한 색과 덜 비슷한 색까지 함께 선택합니다.",
+  contiguous: "켜면 클릭한 지점과 이어진 비슷한 색만, 끄면 이미지 전체의 비슷한 색을 선택합니다.",
+  rotateAfter: "영역을 그린 뒤 마우스로 각도를 돌려 맞출 수 있습니다.",
+  scale: "결과 이미지를 원본보다 몇 배 크게 만들지 정합니다.",
+} as const;
 
 const PREVIEW_SIZE = 148;
 const REFERENCE_MAX_EDGE = 2048;
@@ -255,6 +302,7 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
   const [collectionSide, setCollectionSide] = useState<"target" | "reference" | null>(null);
   const closeCollection = useCallback(() => setCollectionSide(null), []);
   const input = useRef<HTMLInputElement>(null);
+  const useReferenceId = useId();
   const ticket = useRef(0);
   useEffect(() => () => { ticket.current++; }, []);
   useEffect(() => { useUpscaleStore.getState().touchSession(sessionKey); }, [sessionKey]);
@@ -352,11 +400,12 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
     <Heading><EditableTitle label="이미지 제목" value={title} onSave={onRename} /></Heading>
     <Scroll>
     <Section aria-label="참고 이미지"><ReferenceRow>
-      <Checkbox checked={draft.useReference} onChange={event => setUseReference(sessionKey, event.target.checked)}>참고 이미지 사용</Checkbox>
+      <ReferenceLabel htmlFor={useReferenceId}>참고 이미지 사용</ReferenceLabel>
       {draft.useReference && <Slot><span title={draft.reference?.name}>{uploading ? "불러오는 중…" : draft.reference?.name ?? "이미지 선택"}</span>
         <TooltipIconAction caption={draft.reference ? "참고 이미지 교체" : "참고 이미지 업로드"} disabled={uploading} onClick={() => input.current?.click()}><UpscaleIcon $name="album" /></TooltipIconAction>
         <TooltipIconAction caption="참고 이미지 삭제" disabled={!draft.reference || uploading} onClick={() => { ticket.current++; setReference(sessionKey, null); setError(""); }}><X /></TooltipIconAction>
       </Slot>}
+      <ReferenceToggle id={useReferenceId} type="checkbox" checked={draft.useReference} onChange={event => setUseReference(sessionKey, event.target.checked)} />
     </ReferenceRow><input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/gif" hidden aria-label="참고 이미지 파일 선택" onChange={event => { void upload(event.target.files?.[0]); event.target.value = ""; }} />
       {error && <ErrorMessage role="alert">{error}</ErrorMessage>}
       <ModeGuide mode={draft.useReference ? "reference" : "plain"} />
@@ -364,11 +413,11 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
     {draft.useReference && <>
       <Section aria-label="선택 도구"><h4>선택 도구</h4><SegmentPicker label="선택 도구" value={options.tool} items={tools} onChange={tool => setOptions({ tool })} />
         <Options>{options.tool !== "pan" && <>
-          <OptionRow><span>작성 방법</span><SegmentPicker label="작성 방법" value={effectiveMode} items={modes} onChange={mode => setOptions({ mode })} /></OptionRow>
-          {options.tool === "lasso" && <OptionRow><span>영역 작성 방법</span><SegmentPicker label="영역 작성 방법" value={options.lassoMethod} items={lassoMethods} onChange={lassoMethod => setOptions({ lassoMethod })} /></OptionRow>}
-          {(options.tool === "rectangle" || options.tool === "ellipse") && <Checkbox checked={options.rotateAfter} onChange={event => setOptions({ rotateAfter: event.target.checked })}>확정 후 각도 조정</Checkbox>}
-          {options.tool === "wand" && <><ColorTolerance value={options.tolerance} onChange={tolerance => setOptions({ tolerance })} /><Checkbox checked={options.contiguous} onChange={event => setOptions({ contiguous: event.target.checked })}>인접 픽셀 선택</Checkbox></>}
-          <Checkbox checked={options.antialias} onChange={event => setOptions({ antialias: event.target.checked })}>안티앨리어싱</Checkbox>
+          <CaptionedRow label="작성 방법" caption={CAPTIONS.mode}>{describedBy => <SegmentPicker label="작성 방법" describedBy={describedBy} value={effectiveMode} items={modes} onChange={mode => setOptions({ mode })} />}</CaptionedRow>
+          {options.tool === "lasso" && <CaptionedRow label="영역 작성 방법" caption={CAPTIONS.lassoMethod}>{describedBy => <SegmentPicker label="영역 작성 방법" describedBy={describedBy} value={options.lassoMethod} items={lassoMethods} onChange={lassoMethod => setOptions({ lassoMethod })} />}</CaptionedRow>}
+          {(options.tool === "rectangle" || options.tool === "ellipse") && <CaptionedCheckbox caption={CAPTIONS.rotateAfter} checked={options.rotateAfter} onChange={event => setOptions({ rotateAfter: event.target.checked })}>확정 후 각도 조정</CaptionedCheckbox>}
+          {options.tool === "wand" && <><ColorTolerance caption={CAPTIONS.tolerance} value={options.tolerance} onChange={tolerance => setOptions({ tolerance })} /><CaptionedCheckbox caption={CAPTIONS.contiguous} checked={options.contiguous} onChange={event => setOptions({ contiguous: event.target.checked })}>인접 픽셀 선택</CaptionedCheckbox></>}
+          <CaptionedCheckbox caption={CAPTIONS.antialias} checked={options.antialias} onChange={event => setOptions({ antialias: event.target.checked })}>안티앨리어싱</CaptionedCheckbox>
         </>}</Options>
       </Section>
       <Section aria-label="마스크"><h4>마스크</h4><Masks><MaskPreview mask={draft.targetMask} label="대상 이미지" actions={maskActions("target")} /><MaskPreview mask={draft.referenceMask} label="참고 이미지" actions={maskActions("reference")} /></Masks>
@@ -377,7 +426,7 @@ export function UpscaleControls({ sessionKey, shotId, src, title, onRename }: { 
       </Section>
     </>}
     {/* Below the masks in reference mode, right after the introduction otherwise; Section adds the divider. */}
-    <Section aria-label="배율"><OptionRow><span>배율</span><ScaleDropdown label="해상도 개선 배율" value={scale} disabled={running} onChange={setScale} /></OptionRow>
+    <Section aria-label="배율"><CaptionedRow label="배율" caption={CAPTIONS.scale}>{describedBy => <ScaleDropdown label="해상도 개선 배율" describedBy={describedBy} value={scale} disabled={running} onChange={setScale} />}</CaptionedRow>
       {/* ref-sr's outside_blur works on the area outside the target mask, so it applies only with a reference. */}
       <CaptionedCheck label="배경 부드럽게" checked={outsideBlur} disabled={running || !draft.useReference} onChange={event => setOutsideBlur(event.target.checked)}
         caption={`선택한 제품 외 영역의 지저분한 질감을 살짝 누그러뜨립니다. 배경의 실제 무늬도 약간 부드러워질 수 있습니다.${draft.useReference ? "" : " 참고 이미지를 사용할 때 적용됩니다."}`} />
