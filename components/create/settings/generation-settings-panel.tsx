@@ -15,6 +15,7 @@ import { BatchGenerationList } from "./batch-generation-list";
 import { ExpertSettings } from "./expert-settings";
 import { GenerationAction, RegenerationAction } from "./generation-action";
 import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
+import { OverlayScroll } from "@/components/ui/overlay-scroll";
 import { EditableTitle } from "@/components/ui/editable-title";
 import { PromptPreview } from "./prompt-preview";
 import { UpscaleControls } from "../upscale/upscale-controls";
@@ -29,11 +30,11 @@ const SettingsSection = styled.div`
   flex-direction: column;
   > section { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 `;
-const ExpertBody = styled.div`flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin;`;
+const ExpertBody = styled(OverlayScroll)`flex: 1; min-height: 0; overflow-y: auto;`;
 const Preview = styled.div`display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 28px; margin-bottom: 8px; flex-shrink: 0;`;
 const Divider = styled.hr`flex-shrink: 0; margin: 0 -16px; border: 0; border-top: 1px solid var(--color-border);`;
 const Empty = styled.div`display: grid; flex: 1; place-items: center; padding: 24px; color: var(--color-label-studio-comment); font-size: 14px; text-align: center;`;
-const Evaluation = styled.div`
+const Evaluation = styled(OverlayScroll)`
   display: flex; flex: 1; min-height: 0; overflow-y: auto; flex-direction: column; gap: 8px; padding: 16px 16px 16px;
   > section + section { margin-top: 16px; }
   h3 { margin: 0 0 12px; font-size: 14px; font-weight: 500; }

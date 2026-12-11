@@ -7,12 +7,13 @@ import { useCreateStore } from "@/stores/useCreateStore";
 import { COMPOSITION_OPTIONS, GENERATION_PRESETS, PURPOSE_OPTIONS, type BatchEntry } from "@/system/create/generation-batch";
 import { IconAction, WorkbenchSectionHeader } from "@/components/ui/workbench";
 import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
+import { OverlayScroll } from "@/components/ui/overlay-scroll";
 import { PurposeDropdown } from "./purpose-dropdown";
 import { CompositionDropdown } from "./composition-dropdown";
 import { RatioDropdown } from "./ratio-dropdown";
 import { PresetPicker } from "./preset-picker";
 
-const Table = styled.div`min-height: 0; flex: 1; overflow-y: auto; scrollbar-width: thin; font-size: 11px;`;
+const Table = styled(OverlayScroll)`min-height: 0; flex: 1; overflow-y: auto; font-size: 11px;`;
 const Columns = styled.div`
   display: grid;
   grid-template-columns: minmax(0, 86fr) minmax(0, 82fr) minmax(0, 54fr) 40px 16px;

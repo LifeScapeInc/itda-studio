@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
 import styled from "styled-components";
 import { FolderOpen, Save, X } from "lucide-react";
 import { TooltipCaption, TooltipIconAction } from "@/components/ui/tooltip-icon-action";
-import { PrimaryIconButton } from "@/components/ui/primary-icon-button";import { EditableTitle } from "@/components/ui/editable-title";
+import { PrimaryIconButton } from "@/components/ui/primary-icon-button";
+import { OverlayScroll } from "@/components/ui/overlay-scroll";import { EditableTitle } from "@/components/ui/editable-title";
 import { EMPTY_UPSCALE_DRAFT, upscaleBlocker, useUpscaleStore } from "@/stores/useUpscaleStore";
 import { maskHasSelection, SELECTION_TOOLS, selectionMode, type MaskBitmap } from "@/system/create/upscale-mask";
 import { decodeStoredMask, type MaskCollectionEntry } from "@/system/create/mask-collection";
@@ -96,7 +97,7 @@ function CaptionedCheckbox({ caption, children, ...props }: ComponentProps<"inpu
 }
 const Body = styled.div`display: flex; flex: 1; min-height: 0; flex-direction: column;`;
 /** Only the options between the title and the run button scroll; both stay in place. */
-const Scroll = styled.div`display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto;`;
+const Scroll = styled(OverlayScroll)`display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto;`;
 const Heading = styled.h3`
   display: flex; min-height: 28px; flex-shrink: 0; align-items: center; justify-content: center;
   margin: 16px 16px 8px; padding: 0 36px;
