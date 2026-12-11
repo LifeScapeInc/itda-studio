@@ -11,6 +11,7 @@ import { LabelTitle } from "@/components/ui/label-title";
 import { LoadingImage } from "@/components/ui/loading-image";
 import { GenerationInputImages } from "@/components/ui/generation-input-images";
 import { superResolutionEntries } from "@/system/create/super-resolution-shot";
+import { downloadGenerationImage } from "@/system/create/download-images";
 import { useCreateStore } from "@/stores/useCreateStore";
 import { useBookmarkStore } from "@/stores/useBookmarkStore";
 import {
@@ -129,13 +130,12 @@ const PromptDetails = styled.details`
   summary { cursor: pointer; font-size: 13px; font-weight: 500; }
   pre { margin: 12px 0 0; padding: 12px; border-radius: 4px; background: var(--color-main-neutral-light); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; line-height: 1.7; }
 `;
-const DetailFooter = styled.div`display: flex; justify-content: flex-end; flex-shrink: 0; border-top: 1px solid var(--color-border);`;
+const DetailFooter = styled.div`display: flex; justify-content: flex-end; gap: 8px; flex-shrink: 0; padding: 8px 16px; border-top: 1px solid var(--color-border);`;
 
-const Remove = styled.button`
+const FooterAction = styled.button`
   display: block;
   width: 160px;
   height: 32px;
-  margin: 8px 16px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-panel);
   background: var(--color-surface);
@@ -242,12 +242,15 @@ export function BookmarksWorkspace({ detailId }: { detailId?: string }) {
                 <MetadataContent><MetadataList shot={selected} /></MetadataContent>
               </DetailBody>
               <DetailFooter>
-                  <Remove
+                  <FooterAction type="button" onClick={() => downloadGenerationImage(selected)}>
+                    다운로드
+                  </FooterAction>
+                  <FooterAction
                     type="button"
                     onClick={() => { removeBookmark(selected.id); router.push("/bookmarks"); }}
                   >
                     북마크 해제
-                  </Remove>
+                  </FooterAction>
               </DetailFooter>
         </Details>}
       </Workspace>
