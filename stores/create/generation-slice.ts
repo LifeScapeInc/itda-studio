@@ -1,5 +1,6 @@
 import { reportCloudError } from "@/stores/useCloudSyncStore";
 import { getGenerationBrand } from "@/system/create/generation-brand";
+import { IMAGE_AI_MODEL } from "@/system/create/ai-models";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useTokenUsageStore } from "@/stores/useTokenUsageStore";
 import { emptySelection } from "@/system/create/create-workspace";
@@ -261,7 +262,7 @@ export const createGenerationSlice: CreateSlice<GenerationSlice> = (set, get) =>
           brandSelection: current.brandSelection ? { ...current.brandSelection } : null,
           finalPrompt: shotPrompt?.prompt ?? "",
           generatedAt: runCreatedAt,
-          aiModel: "gpt-image-2",
+          aiModel: IMAGE_AI_MODEL,
           variationType: `${variationType} · ${shot.label}`,
           quality: qualityLabel,
           editMode: current.referenceImage ? editModeLabel : "기본",

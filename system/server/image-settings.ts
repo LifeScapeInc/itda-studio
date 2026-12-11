@@ -1,10 +1,12 @@
 import type { GenerationQuality } from "@/system/create/generation-options";
 import type { GenerationRatio } from "@/system/create/generation-shots";
+import { IMAGE_AI_MODEL } from "@/system/create/ai-models";
 
 export type ImageQuality = "low" | "medium" | "high";
 export type ImageSize = `${number}x${number}` | "auto";
 
-export const IMAGE_MODEL = "gpt-image-2" as const;
+/** Set by NEXT_PUBLIC_IMAGE_AI_MODEL; the same value is recorded as each cut's aiModel. */
+export const IMAGE_MODEL = IMAGE_AI_MODEL;
 
 const SIZE_BY_RATIO: Record<GenerationRatio, ImageSize> = {
   "1:1": "1024x1024",

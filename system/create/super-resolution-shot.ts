@@ -1,5 +1,10 @@
 import type { GenerationHistorySet, GenerationImageMetadata, GenerationInputImage, LibraryGenerationShot } from "./generation-library";
 
+// aiModel of SR results. Read here rather than imported (tests load this module without mocks).
+// NEXT_PUBLIC_ values are inlined at build time: change the variable, then rebuild or restart the dev server.
+const REF_SR_AI_MODEL = process.env.NEXT_PUBLIC_REF_SR_AI_MODEL?.trim() || "AdaRefSR ref-sr";
+const SR_AI_MODEL = process.env.NEXT_PUBLIC_SR_AI_MODEL?.trim() || "AdaRefSR sr";
+
 /** A dedicated SR history has one result and its recorded source image. */
 export function superResolutionComparison(shots: LibraryGenerationShot[]) {
   const result = shots.find(shot => shot.metadata?.superResolution?.role === "result");
@@ -145,7 +150,7 @@ export function superResolutionShot({
       brandSelection: source.metadata.brandSelection !== undefined ? source.metadata.brandSelection : source.metadata.generationSettings?.brandSelection ?? null,
       finalPrompt: "",
       generatedAt: createdAt,
-      aiModel: withReference ? "AdaRefSR ref-sr" : "AdaRefSR sr",
+      aiModel: withReference ? REF_SR_AI_MODEL : SR_AI_MODEL,
       variationType: "해상도 개선",
       quality: `x${scale}`,
       editMode: withReference ? "참고 이미지 기반 복원" : "단일 이미지 확대",
