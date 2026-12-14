@@ -3,6 +3,7 @@ import type { BrandSelection } from "@/system/brand/brand-library";
 import type { CreateWorkspaceSnapshot } from "@/system/create/create-workspace";
 import type {
   GenerationMake,
+  MakeSettings,
   PresetId,
 } from "@/system/create/generation-batch";
 import type {
@@ -49,6 +50,10 @@ export type WorkspaceSlice = CreateWorkspaceSnapshot & {
   setEntryQuantity: (id: string, quantity: number) => void;
   removeEntry: (id: string) => void;
   clearEntries: () => void;
+  /** Replace the whole list with one cut per settings (a set the user can then edit cut by cut). */
+  setBatchMakes: (makes: MakeSettings[]) => void;
+  /** Turn a preset entry into its cuts in place, each keeping the preset's quantity. */
+  expandPresetEntry: (id: string) => void;
   setProductImage: (image: string | null) => void;
   setProductCategory: (category: string) => void;
   setReferenceImage: (image: string | null) => void;

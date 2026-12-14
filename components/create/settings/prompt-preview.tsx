@@ -36,21 +36,47 @@ const PreviewButton = styled.button`
   }
 `;
 
-export function PromptPreview() {
+/** The node view puts this under its main button, where a quiet text link fits better than a chip. */
+const LinkButton = styled.button`
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: var(--space-3xs);
+  padding: 0 var(--space-2xs);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-label-studio-comment);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+
+  &:hover { background: var(--color-main-neutral-light); color: var(--color-label-studio-black); }
+  &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: 2px; }
+`;
+
+export function PromptPreview({ variant = "chip" }: { variant?: "chip" | "link" }) {
   const [open, setOpen] = useState(false);
   const state = useCreateStore();
   const prompts = buildGenerationPrompts(state);
 
   return (
     <>
-      <PreviewButton
-        type="button"
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-      >
-        <FileText size={14} />
-        최종 프롬프트
-      </PreviewButton>
+      {variant === "link" ? (
+        <LinkButton type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          <FileText size={14} />
+          최종 프롬프트 보기
+        </LinkButton>
+      ) : (
+        <PreviewButton
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setOpen(true)}
+        >
+          <FileText size={14} />
+          최종 프롬프트
+        </PreviewButton>
+      )}
       {open ? (
         <PromptPreviewModal
           contentSetLabel={getBatchLabel(state.batchEntries)}

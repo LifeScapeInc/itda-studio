@@ -30,7 +30,7 @@ import angleSample3 from "@/public/assets/create/angle_3.png";
 import angleSample4 from "@/public/assets/create/angle_4.png";
 import angleSample5 from "@/public/assets/create/angle_5.png";
 
-const PRESET_SAMPLES: Record<PresetId, StaticImageData[]> = {
+export const PRESET_SAMPLES: Record<PresetId, StaticImageData[]> = {
   detail: [detailSample1, detailSample2, detailSample3, detailSample4],
   sns: [snsSample1, snsSample2, snsSample3, snsSample4],
   ad: [adSample1, adSample2, adSample3],

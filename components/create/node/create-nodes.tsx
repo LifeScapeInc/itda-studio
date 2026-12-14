@@ -1,9 +1,9 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 import styled from "styled-components";
 import { useShallow } from "zustand/react/shallow";
-import { ChevronDown, ChevronRight, Database, Download, PanelsTopLeft, Upload, X } from "lucide-react";
+import { Database, Download, PanelsTopLeft, Upload, X } from "lucide-react";
 import { useCreateStore } from "@/stores/useCreateStore";
 import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
 import { useBrandStore } from "@/stores/useBrandStore";
@@ -18,14 +18,12 @@ import { downloadSuperResolutionImage } from "@/system/create/download-images";
 import { LoadingImage } from "@/components/ui/loading-image";
 import { ImageUploadCard } from "../preparation/image-upload-card";
 import { ProductCategoryField } from "../preparation/product-category-field";
-import { BatchGenerationList } from "../settings/batch-generation-list";
-import { ExpertSettings } from "../settings/expert-settings";
-import { GenerationAction, RegenerationAction } from "../settings/generation-action";
-import { PromptPreview } from "../settings/prompt-preview";
+import { RegenerationAction } from "../settings/generation-action";
 import { EvaluationScores } from "../settings/evaluation-scores";
 import { GeneratedProgressGrid } from "../staging/generated/generated-progress-grid";
 import { UpscaleControls } from "../upscale/upscale-controls";
 import { NodeFrame, type NodeTone } from "./node-frame";
+import { CutList, GenerateFooter, StyleSection, isPristineBatch } from "./generate-node-parts";
 
 /** Things nodes ask the canvas to do: dialogs live outside the zoomed canvas, and the panel view is one click away. */
 export type CreateNodeActions = {
@@ -41,7 +39,7 @@ function useNodeActions() {
   return actions;
 }
 
-export const NODE_WIDTH = { product: 280, reference: 280, brand: 280, generate: 380, results: 560, evaluation: 320, upscale: 360 } as const;
+export const NODE_WIDTH = { product: 280, reference: 280, brand: 280, generate: 400, results: 560, evaluation: 320, upscale: 360 } as const;
 
 const Hint = styled.p`margin: 0; color: var(--color-label-studio-comment); font-size: 12px; line-height: 1.5;`;
 const Row = styled.div`display: flex; align-items: center; justify-content: space-between; gap: var(--space-2xs);`;
@@ -57,14 +55,6 @@ const Thumbs = styled.div`
 `;
 /** Upload previews are square in the side panel; in a node a 4:3 box keeps the column short enough to read at a glance. */
 const UploadBox = styled.div`display: flex; > div > label { aspect-ratio: 4 / 3; }`;
-const BatchBox = styled.div`display: flex; height: 200px; min-height: 0; flex-direction: column;`;
-const Toggle = styled.button`
-  display: flex; height: 28px; align-items: center; gap: var(--space-2xs); padding: 0; border: 0; background: transparent;
-  color: var(--color-label-studio-black); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
-  svg { width: 14px; height: 14px; color: var(--color-label-studio-comment); }
-  &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: 2px; border-radius: 4px; }
-`;
-const ExpertBox = styled.div`max-height: 360px; overflow-y: auto;`;
 const Flush = styled.div`margin: 0 calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)); > footer { border-radius: 0 0 var(--radius-panel) var(--radius-panel); }`;
 const ResultsBox = styled.div`max-height: 640px; margin: 0 calc(-1 * var(--space-xs)); overflow-y: auto;`;
 const EvaluationBox = styled.div`display: flex; min-height: 120px; max-height: 520px; margin: calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)) 0; flex-direction: column;`;
@@ -129,6 +119,40 @@ const ReferencePreview = styled.div`
   }
 `;
 
+/** What the reference photo is for, chosen right under the photo (it used to hide in the generate node's expert settings). */
+const REFERENCE_ROLES = [
+  { id: "swap", label: "공간에 넣기", description: "이 사진의 배경·조명·소품은 그대로 두고 가구만 제품으로 바꿉니다." },
+  { id: "mood", label: "분위기만", description: "빛과 색감만 빌려 새 공간을 연출합니다." },
+  { id: "material", label: "재질·색상만", description: "제품 형태는 두고 표면의 재질과 색상만 바꿉니다." },
+] as const;
+const Roles = styled.div`display: flex; flex-direction: column; gap: 6px;`;
+const RoleTitle = styled.p`margin: 0; color: var(--color-label-studio-black); font-size: 13px; font-weight: 500;`;
+const RoleSegments = styled.div`display: grid; grid-template-columns: repeat(3, 1fr); overflow: hidden; border: 1px solid var(--color-border); border-radius: 6px;`;
+const RoleSegment = styled.button<{ $on: boolean }>`
+  height: 32px; padding: 0 4px; border: 0; border-right: 1px solid var(--color-border); cursor: pointer; white-space: nowrap;
+  background: ${({ $on }) => $on ? "var(--color-main-neutral)" : "transparent"};
+  color: ${({ $on }) => $on ? "var(--color-label-studio-black)" : "var(--color-label-studio-comment)"};
+  font: inherit; font-size: 12px; font-weight: ${({ $on }) => $on ? 500 : 400};
+  transition: background-color 120ms ease;
+  &:last-child { border-right: 0; }
+  &:hover { color: var(--color-label-studio-black); }
+  &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: -2px; }
+  @media (prefers-reduced-motion: reduce) { transition: none; }
+`;
+function ReferenceRole() {
+  const editMode = useCreateStore(state => state.editMode);
+  const setEditMode = useCreateStore(state => state.setEditMode);
+  const current = REFERENCE_ROLES.find(role => role.id === editMode) ?? REFERENCE_ROLES[0];
+  return <Roles>
+    <RoleTitle id="reference-role-title">이 사진을 어떻게 쓸까요?</RoleTitle>
+    <RoleSegments role="radiogroup" aria-labelledby="reference-role-title">
+      {REFERENCE_ROLES.map(role => <RoleSegment key={role.id} type="button" role="radio" aria-checked={current.id === role.id} $on={current.id === role.id}
+        onClick={() => setEditMode(role.id)}>{role.label}</RoleSegment>)}
+    </RoleSegments>
+    <Hint>{current.description}</Hint>
+  </Roles>;
+}
+
 export function ReferenceNode() {
   const { openReferenceLibrary } = useNodeActions();
   const referenceImage = useCreateStore(state => state.referenceImage);
@@ -145,7 +169,7 @@ export function ReferenceNode() {
       <button type="button" onClick={openReferenceLibrary}><Database />{referenceImage ? "DB에서 바꾸기" : "DB에서 고르기"}</button>
       <button type="button" onClick={() => input.current?.click()}><Upload />{referenceImage ? "PC에서 바꾸기" : "PC에서 올리기"}</button>
     </Choices>
-    <Hint>원하는 공간 분위기의 사진을 넣으면 참고해서 연출합니다.</Hint>
+    {referenceImage ? <ReferenceRole /> : <Hint>원하는 공간 분위기의 사진을 넣으면 참고해서 연출합니다.</Hint>}
     <input ref={input} hidden type="file" accept="image/*" onChange={async event => {
       const file = event.target.files?.[0];
       if (file) setReferenceImage(await readImageFile(file));
@@ -183,22 +207,18 @@ export function BrandNode() {
 
 /* ───────────── 4. 생성 설정 ───────────── */
 export function GenerateNode() {
-  const [expertOpen, setExpertOpen] = useState(false);
   const isGenerating = useCreateStore(state => state.isGenerating);
   const productImage = useCreateStore(state => state.productImage);
+  const pristine = useCreateStore(state => isPristineBatch(state.batchEntries));
   const cutCount = useCreateStore(state => getBatchCount(state.batchEntries));
-  const status = isGenerating ? "생성 중..." : !productImage ? "제품 이미지 필요" : cutCount ? `${cutCount}장 준비` : "컷을 추가해 주세요";
+  const status = isGenerating ? "생성 중..." : !productImage ? "제품 이미지 필요" : pristine ? "세트를 골라 주세요" : cutCount ? `${cutCount}장 준비` : "컷을 추가해 주세요";
   return <NodeFrame step={4} title="생성 설정" width={NODE_WIDTH.generate}
-    status={status} tone={isGenerating ? "running" : productImage && cutCount ? "ready" : "idle"}
+    status={status} tone={isGenerating ? "running" : productImage && cutCount && !pristine ? "ready" : "idle"}
     inputs={[{ id: "product", label: "제품" }, { id: "reference", label: "레퍼런스" }, { id: "brand", label: "브랜드" }]}
-    outputs={[{ id: "cuts", label: "컷" }]}
-    headerActions={<PromptPreview />}>
-    <BatchBox><BatchGenerationList /></BatchBox>
-    <Toggle type="button" aria-expanded={expertOpen} onClick={() => setExpertOpen(open => !open)}>
-      {expertOpen ? <ChevronDown /> : <ChevronRight />}전문가 설정 (품질 · 편집 방식 · 채광 · 무드 · 소품)
-    </Toggle>
-    {expertOpen && <ExpertBox><ExpertSettings /></ExpertBox>}
-    <Flush><GenerationAction /></Flush>
+    outputs={[{ id: "cuts", label: "컷" }]}>
+    <CutList />
+    {!pristine && <StyleSection />}
+    <GenerateFooter blocked={pristine ? "세트를 골라 주세요" : null} />
   </NodeFrame>;
 }
 

@@ -29,7 +29,7 @@ const NODE_TYPES = {
 const DEFAULT_POSITIONS: Record<keyof typeof NODE_TYPES, NodePosition> = {
   product: { x: 0, y: 0 },
   reference: { x: 0, y: 400 },
-  brand: { x: 0, y: 830 },
+  brand: { x: 0, y: 860 },
   generate: { x: 380, y: 140 },
   results: { x: 880, y: 0 },
   evaluation: { x: 1660, y: 0 },
@@ -52,6 +52,8 @@ const Canvas = styled.section`
   .react-flow { --xy-background-color: var(--node-canvas-background); --xy-background-pattern-color: var(--color-label-disabled); }
 
   .react-flow__node { cursor: default; }
+  /* A node with an open popover (cut editor) sits above its neighbours so the popover is not covered. */
+  .react-flow__node:has([data-node-popover]) { z-index: 2000 !important; }
   /* Ports are small squares (no new circles), drawn in the neutral ink rather than the brand colour. */
   .react-flow__handle { width: 8px; height: 8px; border: 1px solid var(--color-label-studio-comment); border-radius: 2px; background: var(--color-surface); }
   .react-flow__edge-path { stroke-width: 1.5; }

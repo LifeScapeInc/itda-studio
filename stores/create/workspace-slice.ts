@@ -5,7 +5,7 @@ import {
   getWorkspaceKey,
   restoreLatestHistory,
 } from "@/system/create/create-workspace";
-import { newMake, normalizeQuantity } from "@/system/create/generation-batch";
+import { GENERATION_PRESETS, newMake, normalizeQuantity } from "@/system/create/generation-batch";
 import { cancelCategoryRequest, createRuntime } from "./create-runtime";
 import type { CreateSlice, WorkspaceSlice } from "./create-store-types";
 
@@ -72,6 +72,16 @@ export const createWorkspaceSlice: CreateSlice<WorkspaceSlice> = (set, get) => (
     batchEntries: state.batchEntries.filter(entry => entry.id !== id),
   })),
   clearEntries: () => set({ batchEntries: [] }),
+  setBatchMakes: makes => set({
+    batchEntries: makes.map(settings => ({ ...newMake(), ...settings })),
+  }),
+  expandPresetEntry: id => set(state => ({
+    batchEntries: state.batchEntries.flatMap(entry => (
+      entry.id === id && entry.kind === "preset"
+        ? GENERATION_PRESETS[entry.presetId].makes.map(settings => ({ ...newMake(), ...settings, quantity: normalizeQuantity(entry.quantity) }))
+        : [entry]
+    )),
+  })),
 
   setProductImage: (productImage) => {
     const requestId = ++createRuntime.categoryRequest;
