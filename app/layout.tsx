@@ -21,8 +21,9 @@ export default function RootLayout({
               (function () {
                 try {
                   var theme = localStorage.getItem('itda-studio-v2.1:theme');
-                  document.documentElement.classList.toggle('dark', theme === 'dark');
-                  document.documentElement.classList.toggle('light', theme !== 'dark');
+                  // Dark is the default; only an explicit choice of light turns it off.
+                  document.documentElement.classList.toggle('dark', theme !== 'light');
+                  document.documentElement.classList.toggle('light', theme === 'light');
                 } catch (error) {}
               })();
             `,
