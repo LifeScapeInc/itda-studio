@@ -3,7 +3,7 @@
 import "@xyflow/react/dist/style.css";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
-import { Background, Controls, ReactFlow, ReactFlowProvider, applyNodeChanges, type Edge, type Node, type NodeChange } from "@xyflow/react";
+import { Background, Controls, ReactFlow, ReactFlowProvider, applyNodeChanges, useReactFlow, type Edge, type Node, type NodeChange } from "@xyflow/react";
 import { LayoutTemplate } from "lucide-react";
 import { useCreateStore } from "@/stores/useCreateStore";
 import { useThemeStore } from "@/stores/useThemeStore";
@@ -12,6 +12,8 @@ import type { ReferenceLibraryData } from "@/system/create/reference-library";
 import { ReferenceLibraryModal } from "../preparation/reference-library-modal";
 import { GeneratedImageLightbox } from "../staging/generated/generated-image-lightbox";
 import { BrandNode, CreateNodeContext, EvaluationNode, GenerateNode, ProductNode, ReferenceNode, ResultsNode, UpscaleNode, type CreateNodeActions } from "./create-nodes";
+
+const FIT_VIEW = { padding: 0.08, maxZoom: 1 };
 
 const NODE_TYPES = {
   product: ProductNode,
@@ -41,8 +43,9 @@ const Canvas = styled.section`
   overflow: hidden;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-panel);
-  background: var(--color-background-workspace);
-  --xy-background-pattern-color: var(--color-border);
+  /* One step darker than the cards (app background → card surface), so white nodes stand out. */
+  background: var(--color-main-neutral);
+  --xy-background-pattern-color: var(--color-label-disabled);
 
   .react-flow__node { cursor: default; }
   /* Ports are small squares (no new circles), drawn in the neutral ink rather than the brand colour. */
@@ -90,6 +93,7 @@ function NodeCanvasInner({ library, projectId }: { library: ReferenceLibraryData
   const isGenerating = useCreateStore(state => state.isGenerating);
   const hasShots = useCreateStore(state => state.generationShots.length > 0);
   const hasSelection = useCreateStore(state => state.selectedShotIds.length > 0);
+  const { fitView } = useReactFlow();
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [lightbox, setLightbox] = useState<{ imageUrl: string; alt: string } | null>(null);
 
@@ -102,7 +106,9 @@ function NodeCanvasInner({ library, projectId }: { library: ReferenceLibraryData
   const resetLayout = useCallback(() => {
     resetPositions();
     setNodes(current => current.map(node => ({ ...node, position: DEFAULT_POSITIONS[node.id as keyof typeof NODE_TYPES] })));
-  }, [resetPositions]);
+    // Bring the whole workflow back into view once the nodes have moved.
+    requestAnimationFrame(() => { void fitView(FIT_VIEW); });
+  }, [fitView, resetPositions]);
   const onNodesChange = useCallback((changes: NodeChange[]) => {
     setNodes(current => applyNodeChanges(changes, current));
     for (const change of changes) {
@@ -139,7 +145,7 @@ function NodeCanvasInner({ library, projectId }: { library: ReferenceLibraryData
         onNodesChange={onNodesChange}
         colorMode={theme}
         fitView
-        fitViewOptions={{ padding: 0.08, maxZoom: 1 }}
+        fitViewOptions={FIT_VIEW}
         minZoom={0.3}
         maxZoom={1.5}
         nodesConnectable={false}
