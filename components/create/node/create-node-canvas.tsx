@@ -29,7 +29,7 @@ const NODE_TYPES = {
 const DEFAULT_POSITIONS: Record<keyof typeof NODE_TYPES, NodePosition> = {
   product: { x: 0, y: 0 },
   reference: { x: 0, y: 400 },
-  brand: { x: 0, y: 770 },
+  brand: { x: 0, y: 830 },
   generate: { x: 380, y: 140 },
   results: { x: 880, y: 0 },
   evaluation: { x: 1660, y: 0 },
@@ -43,9 +43,13 @@ const Canvas = styled.section`
   overflow: hidden;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-panel);
-  /* One step darker than the cards (app background → card surface), so white nodes stand out. */
-  background: var(--color-main-neutral);
-  --xy-background-pattern-color: var(--color-label-disabled);
+  /* A layer below the cards so they stand out: the app background in light, the deeper workspace tone in dark. */
+  --node-canvas-background: var(--color-main-neutral);
+  :root.dark & { --node-canvas-background: var(--color-background-workspace); }
+  background: var(--node-canvas-background);
+
+  /* React Flow paints its own background in dark mode; use ours in both themes. */
+  .react-flow { --xy-background-color: var(--node-canvas-background); --xy-background-pattern-color: var(--color-label-disabled); }
 
   .react-flow__node { cursor: default; }
   /* Ports are small squares (no new circles), drawn in the neutral ink rather than the brand colour. */

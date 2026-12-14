@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { useShallow } from "zustand/react/shallow";
-import { ChevronDown, ChevronRight, Database, Download, PanelsTopLeft, Upload } from "lucide-react";
+import { ChevronDown, ChevronRight, Database, Download, PanelsTopLeft, Upload, X } from "lucide-react";
 import { useCreateStore } from "@/stores/useCreateStore";
 import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
 import { useBrandStore } from "@/stores/useBrandStore";
@@ -15,7 +15,6 @@ import { getGenerationBrand } from "@/system/create/generation-brand";
 import { labelForScore, REVIEW_LABEL_TEXT } from "@/system/monitoring/review";
 import { readImageFile } from "@/system/create/image-files";
 import { downloadSuperResolutionImage } from "@/system/create/download-images";
-import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
 import { LoadingImage } from "@/components/ui/loading-image";
 import { ImageUploadCard } from "../preparation/image-upload-card";
 import { ProductCategoryField } from "../preparation/product-category-field";
@@ -46,7 +45,6 @@ export const NODE_WIDTH = { product: 280, reference: 280, brand: 280, generate: 
 
 const Hint = styled.p`margin: 0; color: var(--color-label-studio-comment); font-size: 12px; line-height: 1.5;`;
 const Row = styled.div`display: flex; align-items: center; justify-content: space-between; gap: var(--space-2xs);`;
-const Tools = styled.div`display: flex; gap: var(--space-3xs);`;
 const Select = styled.select`
   width: 100%; height: 32px; padding: 0 var(--space-2xs); border: 1px solid var(--color-border); border-radius: 4px;
   background: var(--color-surface); color: var(--color-label-studio-black); font: inherit; font-size: 13px;
@@ -103,6 +101,34 @@ export function ProductNode() {
 }
 
 /* ───────────── 2. 레퍼런스 (선택) ───────────── */
+/** The two ways in, side by side as plain buttons: a dashed drop box would read as "upload" for both. */
+const Choices = styled.div<{ $compact: boolean }>`
+  display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2xs);
+  button {
+    display: flex; height: ${({ $compact }) => $compact ? "32px" : "84px"};
+    flex-direction: ${({ $compact }) => $compact ? "row" : "column"};
+    align-items: center; justify-content: center; gap: var(--space-2xs); padding: 0 var(--space-2xs);
+    border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-surface);
+    color: var(--color-label-studio-black); font: inherit; font-size: 13px; cursor: pointer;
+    transition: background-color 120ms ease;
+    svg { width: ${({ $compact }) => $compact ? "14px" : "20px"}; height: ${({ $compact }) => $compact ? "14px" : "20px"}; flex: none; color: var(--color-label-studio-comment); }
+    &:hover { background: var(--color-main-neutral-light); }
+    &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { transition: none; }
+  }
+`;
+const ReferencePreview = styled.div`
+  position: relative; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 4px; background: var(--color-main-neutral);
+  img { object-fit: cover; }
+  button {
+    position: absolute; top: var(--space-2xs); right: var(--space-2xs); display: grid; width: 24px; height: 24px; place-items: center;
+    padding: 0; border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-surface); color: var(--color-label-studio-black); cursor: pointer;
+    svg { width: 14px; height: 14px; }
+    &:hover { background: var(--color-main-neutral-light); }
+    &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: 2px; }
+  }
+`;
+
 export function ReferenceNode() {
   const { openReferenceLibrary } = useNodeActions();
   const referenceImage = useCreateStore(state => state.referenceImage);
@@ -110,13 +136,16 @@ export function ReferenceNode() {
   const input = useRef<HTMLInputElement>(null);
   return <NodeFrame step={2} title="레퍼런스" width={NODE_WIDTH.reference}
     status="선택" tone="optional"
-    outputs={[{ id: "reference", label: "레퍼런스" }]}
-    headerActions={<Tools>
-      <TooltipIconAction type="button" caption="레퍼런스 DB 열기" onClick={openReferenceLibrary}><Database size={14} /></TooltipIconAction>
-      <TooltipIconAction type="button" caption="PC에서 업로드" onClick={() => input.current?.click()}><Upload size={14} /></TooltipIconAction>
-    </Tools>}>
-    <UploadBox><ImageUploadCard image={referenceImage} emptyLabel="레퍼런스 DB 열기" onChange={setReferenceImage} onPreviewClick={openReferenceLibrary} /></UploadBox>
-    <Hint>{referenceImage ? "이 사진의 공간 분위기를 참고해서 연출합니다." : "없어도 생성할 수 있습니다. 원하는 공간 분위기가 있을 때만 넣어 주세요."}</Hint>
+    outputs={[{ id: "reference", label: "레퍼런스" }]}>
+    {referenceImage && <ReferencePreview>
+      <LoadingImage src={referenceImage} alt="레퍼런스 이미지" fill unoptimized sizes="280px" />
+      <button type="button" aria-label="레퍼런스 빼기" title="레퍼런스 빼기" onClick={() => setReferenceImage(null)}><X /></button>
+    </ReferencePreview>}
+    <Choices $compact={Boolean(referenceImage)}>
+      <button type="button" onClick={openReferenceLibrary}><Database />{referenceImage ? "DB에서 바꾸기" : "DB에서 고르기"}</button>
+      <button type="button" onClick={() => input.current?.click()}><Upload />{referenceImage ? "PC에서 바꾸기" : "PC에서 올리기"}</button>
+    </Choices>
+    <Hint>원하는 공간 분위기의 사진을 넣으면 참고해서 연출합니다.</Hint>
     <input ref={input} hidden type="file" accept="image/*" onChange={async event => {
       const file = event.target.files?.[0];
       if (file) setReferenceImage(await readImageFile(file));
