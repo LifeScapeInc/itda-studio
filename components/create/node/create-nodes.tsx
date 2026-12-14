@@ -95,7 +95,7 @@ export function ProductNode() {
   const productImage = useCreateStore(state => state.productImage);
   const setProductImage = useCreateStore(state => state.setProductImage);
   return <NodeFrame step={1} title="제품 이미지" width={NODE_WIDTH.product}
-    status={productImage ? "준비됨" : "필수"} tone={productImage ? "done" : "idle"}
+    status="필수" tone="required"
     outputs={[{ id: "product", label: "제품" }]}>
     <UploadBox><ImageUploadCard image={productImage} emptyLabel="가구 이미지 업로드" onChange={setProductImage} /></UploadBox>
     {productImage ? <ProductCategoryField /> : <Hint>연출할 가구 사진 한 장을 올려 주세요. 범주는 자동으로 채워집니다.</Hint>}
@@ -109,7 +109,7 @@ export function ReferenceNode() {
   const setReferenceImage = useCreateStore(state => state.setReferenceImage);
   const input = useRef<HTMLInputElement>(null);
   return <NodeFrame step={2} title="레퍼런스" width={NODE_WIDTH.reference}
-    status={referenceImage ? "연결됨" : "건너뜀 · 선택"} tone={referenceImage ? "done" : "skipped"}
+    status="선택" tone="optional"
     outputs={[{ id: "reference", label: "레퍼런스" }]}
     headerActions={<Tools>
       <TooltipIconAction type="button" caption="레퍼런스 DB 열기" onClick={openReferenceLibrary}><Database size={14} /></TooltipIconAction>
@@ -137,7 +137,7 @@ export function BrandNode() {
   const brand = brands.find(item => item.id === selected?.id);
   const previews = brand?.images.filter(image => image.caseType !== "negative").slice(0, 3) ?? [];
   return <NodeFrame step={3} title="브랜드" width={NODE_WIDTH.brand}
-    status={selected ? selected.name : "건너뜀 · 선택"} tone={selected ? "done" : "skipped"}
+    status="선택" tone="optional"
     outputs={[{ id: "brand", label: "브랜드" }]}>
     <Select aria-label="브랜드 자료 모음 선택" value={selected?.id ?? ""} disabled={!loaded || failed} onChange={event => {
       const next = brands.find(item => item.id === event.target.value);
@@ -148,7 +148,7 @@ export function BrandNode() {
       {brands.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
     </Select>
     {previews.length > 0 && <Thumbs>{previews.map(image => <div key={image.id}><LoadingImage src={image.imageUrl} alt={image.name} fill unoptimized sizes="120px" /></div>)}</Thumbs>}
-    <Hint>{failed ? "브랜드 자료를 불러오지 못했습니다." : "지정하면 브랜드 무드로 연출하고, 평가에 브랜드 적합도가 더해집니다."}</Hint>
+    <Hint>{failed ? "브랜드 자료를 불러오지 못했습니다." : "지정하면 평가에 브랜드 적합도(BrandFit)가 더해집니다."}</Hint>
   </NodeFrame>;
 }
 
@@ -161,7 +161,7 @@ export function GenerateNode() {
   const status = isGenerating ? "생성 중..." : !productImage ? "제품 이미지 필요" : cutCount ? `${cutCount}장 준비` : "컷을 추가해 주세요";
   return <NodeFrame step={4} title="생성 설정" width={NODE_WIDTH.generate}
     status={status} tone={isGenerating ? "running" : productImage && cutCount ? "ready" : "idle"}
-    inputs={[{ id: "product", label: "제품 · 필수" }, { id: "reference", label: "레퍼런스" }, { id: "brand", label: "브랜드" }]}
+    inputs={[{ id: "product", label: "제품" }, { id: "reference", label: "레퍼런스" }, { id: "brand", label: "브랜드" }]}
     outputs={[{ id: "cuts", label: "컷" }]}
     headerActions={<PromptPreview />}>
     <BatchBox><BatchGenerationList /></BatchBox>

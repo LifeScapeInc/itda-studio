@@ -9,7 +9,7 @@ import { Check, Circle, CircleCheck, CircleDashed, CircleX, Clock3, LoaderCircle
  * Work states of a node, plus the three review labels the evaluation node shows.
  * Review labels use the status colours, and only ever next to their icon and text.
  */
-export type NodeTone = "idle" | "ready" | "running" | "done" | "skipped" | "error" | "accepted" | "review" | "rejected";
+export type NodeTone = "required" | "optional" | "idle" | "ready" | "running" | "done" | "skipped" | "error" | "accepted" | "review" | "rejected";
 
 const spin = keyframes`to { transform: rotate(360deg); }`;
 
@@ -54,6 +54,9 @@ const Step = styled.span`
   font-variant-numeric: tabular-nums;
 `;
 const toneStyle: Record<NodeTone, ReturnType<typeof css>> = {
+  /* Input nodes say only whether they are needed: a filled chip, no icon. */
+  required: css`padding: 0 var(--space-2xs); border-color: transparent; background: var(--color-main-primary); color: var(--color-surface); font-weight: 500;`,
+  optional: css`padding: 0 var(--space-2xs); border-color: transparent; background: var(--color-main-neutral); color: var(--color-label-studio-black); font-weight: 500;`,
   idle: css`color: var(--color-label-studio-comment);`,
   skipped: css`color: var(--color-label-studio-comment);`,
   ready: css`color: var(--color-label-studio-black);`,
@@ -75,6 +78,8 @@ const Status = styled.span<{ $tone: NodeTone }>`
   border: 1px solid var(--color-border);
   border-radius: 4px;
   background: var(--color-surface);
+  font-size: 12px;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   svg { width: 12px; height: 12px; flex: none; stroke-width: 2; }
@@ -103,7 +108,7 @@ const Port = styled.span<{ $side: "left" | "right"; $top: number }>`
   pointer-events: none;
 `;
 
-const TONE_ICON: Record<NodeTone, typeof Check> = {
+const TONE_ICON: Partial<Record<NodeTone, typeof Check>> = {
   idle: CircleDashed,
   skipped: Minus,
   ready: Circle,
@@ -146,7 +151,7 @@ export function NodeFrame({ step, title, status, tone, width, inputs = [], outpu
       <Step className="type-xsmall-thin" aria-hidden="true">{step}</Step>
       <h3 className="type-small-head">{title}</h3>
       {headerActions}
-      <Status className="type-xsmall-thin" $tone={tone} title={status}><Icon aria-hidden="true" /><span>{status}</span></Status>
+      <Status $tone={tone} title={status}>{Icon && <Icon aria-hidden="true" />}<span>{status}</span></Status>
     </Header>
     <Body className="nodrag nowheel nopan">{children}</Body>
     {outputs.map((port, index) => <span key={port.id}>
