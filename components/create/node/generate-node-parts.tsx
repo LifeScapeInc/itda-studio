@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import Image from "next/image";
 import styled, { css } from "styled-components";
 import { useShallow } from "zustand/react/shallow";
-import { Check, Layers, Minus, Plus, Trash2, X } from "lucide-react";
+import { Check as CheckIcon, Layers, Minus, Plus, Trash2, X } from "lucide-react";
 import { useCreateStore } from "@/stores/useCreateStore";
 import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
 import {
   GENERATION_PRESETS,
+  PRESET_ORDER,
   getBatchCount,
+  isSameMake,
+  mergePresetMakes,
   normalizeQuantity,
   type BatchEntry,
   type BatchRatio,
@@ -21,7 +23,6 @@ import {
 } from "@/system/create/generation-batch";
 import { LIGHT_OPTIONS, MOOD_OPTIONS, PROP_OPTIONS, QUALITY_OPTIONS, type GenerationQuality } from "@/system/create/generation-options";
 import { PrimaryIconButton } from "@/components/ui/primary-icon-button";
-import { PRESET_SAMPLES } from "../settings/preset-picker";
 import { PromptPreview } from "../settings/prompt-preview";
 
 /* ───────────── Words and pictures for the options ─────────────
@@ -55,10 +56,10 @@ const COMPOSITION_ORDER: GenerationComposition[] = ["standard", "three_quarter",
 const QUALITY_UI: Record<GenerationQuality, string> = { low: "빠른 시안", medium: "기본", high: "고품질" };
 
 const PRESET_UI: Record<PresetId, string> = {
-  detail: "정면·사선·디테일·공간",
-  sns: "피드·스토리·배너",
-  ad: "배너·썸네일, 문구 자리",
-  lookbook: "세로 3:4 카탈로그",
+  detail: "제품을 이해시키는 세로 컷",
+  sns: "피드 4:5와 스토리",
+  ad: "문구 자리가 있는 배너",
+  lookbook: "공간 분위기, 가로 3:2",
   angle: "같은 공간, 다른 시점",
 };
 
@@ -132,45 +133,74 @@ const TextButton = styled.button`
 `;
 const Hint = styled.p`margin: 0; color: var(--color-label-studio-comment); font-size: 12px; line-height: 1.5;`;
 
-/* ───────────── 1. Set chooser ───────────── */
+/* ───────────── 1. Set chooser: sets combine, identical cuts are kept once ───────────── */
 
-const Sets = styled.div`display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2xs);`;
-const SetCard = styled.button`
-  display: flex; min-width: 0; flex-direction: column; padding: 0; overflow: hidden; border: 1px solid var(--color-border);
-  border-radius: 6px; background: var(--color-surface); color: var(--color-label-studio-black); font: inherit; text-align: left; cursor: pointer;
-  &:hover { border-color: var(--color-main-primary); }
-  ${focusRing} ${hover}
+const Sets = styled.div`display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--color-border); border-radius: 6px;`;
+const SetOption = styled.button<{ $on: boolean }>`
+  display: flex; min-height: 52px; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--color-border);
+  background: ${({ $on }) => $on ? "var(--color-main-neutral)" : "var(--color-surface)"}; color: var(--color-label-studio-black);
+  font: inherit; text-align: left; cursor: pointer;
+  &:last-child { border-bottom: 0; }
+  &:hover { background: ${({ $on }) => $on ? "var(--color-main-neutral)" : "var(--color-main-neutral-light)"}; }
+  &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: -2px; }
+  ${hover}
+  > span:nth-child(2) { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+  b { font-size: 13px; font-weight: 500; }
+  small { color: var(--color-label-studio-comment); font-size: 12px; }
 `;
-const Strip = styled.span<{ $count: number }>`
-  display: grid; height: 52px; grid-template-columns: repeat(${({ $count }) => $count}, 1fr); gap: 1px; background: var(--color-border);
-  > span { position: relative; overflow: hidden; background: var(--color-main-neutral); }
-  img { object-fit: cover; }
+const Check = styled.i<{ $on: boolean }>`
+  display: grid; width: 16px; height: 16px; flex: none; place-items: center; border-radius: 3px;
+  border: 1.5px solid ${({ $on }) => $on ? "var(--color-main-primary)" : "var(--color-label-studio-comment)"};
+  background: ${({ $on }) => $on ? "var(--color-main-primary)" : "transparent"}; color: var(--color-surface);
+  svg { width: 12px; height: 12px; }
 `;
-const CustomStrip = styled.span`
-  display: grid; height: 52px; place-items: center; background: var(--color-main-neutral-light); color: var(--color-label-studio-comment);
-  svg { width: 18px; height: 18px; }
+const Shapes = styled.span`
+  display: flex; flex: none; align-items: flex-end; gap: 3px; color: var(--color-label-studio-comment);
+  i { display: block; border: 1.2px solid currentColor; border-radius: 1.5px; }
 `;
-const SetMeta = styled.span`
-  display: flex; justify-content: space-between; gap: var(--space-3xs); padding: var(--space-2xs) 10px; font-size: 13px; font-weight: 500;
-  span { color: var(--color-label-studio-comment); font-size: 12px; font-weight: 400; }
+const ChooserFoot = styled.div`
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2xs);
+  > span { color: var(--color-label-studio-comment); font-size: 12px; }
+`;
+const ConfirmButton = styled.button`
+  height: 30px; padding: 0 var(--space-xs); border: 0; border-radius: 5px; background: var(--color-main-primary); color: var(--color-surface);
+  font: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
+  &:disabled { background: var(--color-main-neutral); color: var(--color-label-studio-comment); cursor: default; }
+  ${focusRing}
 `;
 
-function SetChooser({ onPick, onCustom, onCancel }: { onPick: (id: PresetId) => void; onCustom: () => void; onCancel?: () => void }) {
+function SetChooser({ existing, onDone, onCustom, onCancel }: {
+  existing: MakeSettings[]; onDone: (makes: MakeSettings[]) => void; onCustom: () => void; onCancel?: () => void;
+}) {
+  const [picked, setPicked] = useState<PresetId[]>([]);
+  const ordered = PRESET_ORDER.filter(id => picked.includes(id));
+  const merged = mergePresetMakes(ordered);
+  const fresh = merged.filter(settings => !existing.some(other => isSameMake(other, settings)));
+  const total = ordered.reduce((sum, id) => sum + GENERATION_PRESETS[id].makes.length, 0);
+  const skipped = total - fresh.length;
+  const toggle = (id: PresetId) => setPicked(current => current.includes(id) ? current.filter(other => other !== id) : [...current, id]);
   return <>
-    {onCancel && <SectionHead><Hint>바꿀 세트를 고르세요</Hint><TextButton type="button" onClick={onCancel}>취소</TextButton></SectionHead>}
-    <Sets>
-      {(Object.keys(GENERATION_PRESETS) as PresetId[]).map(id => {
-        const samples = PRESET_SAMPLES[id].slice(0, 3);
-        return <SetCard type="button" key={id} title={PRESET_UI[id]} onClick={() => onPick(id)}>
-          <Strip $count={samples.length} aria-hidden="true">{samples.map(image => <span key={image.src}><Image src={image} alt="" fill sizes="56px" /></span>)}</Strip>
-          <SetMeta>{GENERATION_PRESETS[id].label}<span>{GENERATION_PRESETS[id].makes.length}장</span></SetMeta>
-        </SetCard>;
+    <SectionHead>
+      <Hint>{onCancel ? "추가할 세트를 고르세요" : "쓸 곳을 고르세요 · 여러 개 가능"}</Hint>
+      {onCancel ? <TextButton type="button" onClick={onCancel}>취소</TextButton> : <TextButton type="button" onClick={onCustom}><Plus />직접 구성</TextButton>}
+    </SectionHead>
+    <Sets role="group" aria-label="컷 세트">
+      {PRESET_ORDER.map(id => {
+        const on = picked.includes(id);
+        const preset = GENERATION_PRESETS[id];
+        return <SetOption key={id} type="button" $on={on} aria-pressed={on} onClick={() => toggle(id)}>
+          <Check $on={on} aria-hidden="true">{on && <CheckIcon />}</Check>
+          <span><b>{preset.label} <small>{preset.makes.length}장</small></b><small>{PRESET_UI[id]}</small></span>
+          <Shapes aria-hidden="true">{preset.makes.map((settings, index) => <i key={index} style={ratioBox(settings.ratio, 16, 16)} />)}</Shapes>
+        </SetOption>;
       })}
-      <SetCard type="button" onClick={onCustom}>
-        <CustomStrip aria-hidden="true"><Plus /></CustomStrip>
-        <SetMeta>직접 구성<span>1장</span></SetMeta>
-      </SetCard>
     </Sets>
+    <ChooserFoot>
+      <span>{skipped > 0 ? `이미 있는 컷 ${skipped}장 제외` : ""}</span>
+      <ConfirmButton type="button" disabled={fresh.length === 0} onClick={() => onDone(fresh)}>
+        {fresh.length > 0 ? `${fresh.length}장 ${onCancel ? "추가" : "구성하기"}` : ordered.length > 0 ? "이미 있는 컷입니다" : "세트를 고르세요"}
+      </ConfirmButton>
+    </ChooserFoot>
   </>;
 }
 
@@ -211,7 +241,7 @@ const Stepper = styled.span`
   svg { width: 12px; height: 12px; }
   output { min-width: 18px; font: 12px Inter, sans-serif; font-variant-numeric: tabular-nums; text-align: center; }
 `;
-const ListActions = styled.div`display: flex; justify-content: space-between;`;
+const ListActions = styled.div`display: flex; justify-content: space-between; > span { display: flex; }`;
 
 function QuantityStepper({ entry, label }: { entry: BatchEntry; label: string }) {
   const setQuantity = useCreateStore(state => state.setEntryQuantity);
@@ -350,24 +380,25 @@ function CutEditor({ entry, index, onClose }: { entry: GenerationMake; index: nu
 export function CutsBody() {
   const entries = useCreateStore(state => state.batchEntries);
   const setBatchMakes = useCreateStore(state => state.setBatchMakes);
+  const addBatchMakes = useCreateStore(state => state.addBatchMakes);
   const addMake = useCreateStore(state => state.addMake);
-  const [choosing, setChoosing] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const pristine = isPristineBatch(entries);
   const editing = entries.find((entry): entry is GenerationMake => entry.id === editingId && entry.kind === "make");
+  const existing = entries.filter((entry): entry is GenerationMake => entry.kind === "make");
 
-  const openNew = (makes: MakeSettings[]) => {
+  const startWith = (makes: MakeSettings[]) => {
     setBatchMakes(makes);
-    setChoosing(false);
     const next = useCreateStore.getState().batchEntries;
     setEditingId(makes.length === 1 ? next[0]?.id ?? null : null);
   };
 
-  if (pristine || choosing) {
-    return <SetChooser
-      onPick={id => openNew(GENERATION_PRESETS[id].makes)}
-      onCustom={() => openNew([{ purpose: "general", composition: "standard", ratio: "1:1" }])}
-      onCancel={pristine ? undefined : () => setChoosing(false)} />;
+  if (pristine) {
+    return <SetChooser existing={[]} onDone={startWith} onCustom={() => startWith([{ purpose: "general", composition: "standard", ratio: "1:1" }])} />;
+  }
+  if (adding) {
+    return <SetChooser existing={existing} onDone={makes => { addBatchMakes(makes); setAdding(false); }} onCustom={() => undefined} onCancel={() => setAdding(false)} />;
   }
 
   return <>
@@ -378,12 +409,15 @@ export function CutsBody() {
           onOpen={() => setEditingId(current => current === entry.id ? null : entry.id)} />)}
     </Rows>
     <ListActions>
-      <TextButton type="button" data-cut-card onClick={() => {
-        addMake();
-        const next = useCreateStore.getState().batchEntries;
-        setEditingId(next[next.length - 1]?.id ?? null);
-      }}><Plus />컷 추가</TextButton>
-      <TextButton type="button" onClick={() => { setEditingId(null); setChoosing(true); }}>세트 바꾸기</TextButton>
+      <span>
+        <TextButton type="button" data-cut-card onClick={() => {
+          addMake();
+          const next = useCreateStore.getState().batchEntries;
+          setEditingId(next[next.length - 1]?.id ?? null);
+        }}><Plus />컷 추가</TextButton>
+        <TextButton type="button" onClick={() => { setEditingId(null); setAdding(true); }}><Layers />세트 추가</TextButton>
+      </span>
+      <TextButton type="button" onClick={() => { setEditingId(null); setBatchMakes([]); }}>비우기</TextButton>
     </ListActions>
     {editing && <CutEditor entry={editing} index={entries.indexOf(editing) + 1} onClose={() => setEditingId(null)} />}
   </>;
@@ -428,7 +462,7 @@ function OptionGroup({ title, options, isOn, onPick, keep, swatch, multi }: {
       {shown.map(option => <Pill key={option} type="button" $on={isOn(option)} $keep={option === keep}
         role={multi ? undefined : "radio"} aria-checked={multi ? undefined : isOn(option)} aria-pressed={multi ? isOn(option) : undefined}
         onClick={() => onPick(option)}>
-        {multi && isOn(option) && <Check aria-hidden="true" />}
+        {multi && isOn(option) && <CheckIcon aria-hidden="true" />}
         {swatch && LIGHT_SWATCH[option] && <Swatch style={{ background: LIGHT_SWATCH[option] }} aria-hidden="true" />}
         {option}
       </Pill>)}

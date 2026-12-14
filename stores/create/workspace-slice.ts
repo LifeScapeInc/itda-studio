@@ -5,7 +5,7 @@ import {
   getWorkspaceKey,
   restoreLatestHistory,
 } from "@/system/create/create-workspace";
-import { GENERATION_PRESETS, newMake, normalizeQuantity } from "@/system/create/generation-batch";
+import { GENERATION_PRESETS, isSameMake, newMake, normalizeQuantity } from "@/system/create/generation-batch";
 import { cancelCategoryRequest, createRuntime } from "./create-runtime";
 import type { CreateSlice, WorkspaceSlice } from "./create-store-types";
 
@@ -75,6 +75,14 @@ export const createWorkspaceSlice: CreateSlice<WorkspaceSlice> = (set, get) => (
   setBatchMakes: makes => set({
     batchEntries: makes.map(settings => ({ ...newMake(), ...settings })),
   }),
+  addBatchMakes: makes => set(state => ({
+    batchEntries: [
+      ...state.batchEntries,
+      ...makes
+        .filter(settings => !state.batchEntries.some(entry => entry.kind === "make" && isSameMake(entry, settings)))
+        .map(settings => ({ ...newMake(), ...settings })),
+    ],
+  })),
   expandPresetEntry: id => set(state => ({
     batchEntries: state.batchEntries.flatMap(entry => (
       entry.id === id && entry.kind === "preset"

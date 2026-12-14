@@ -123,7 +123,8 @@ const TONE_ICON: Partial<Record<NodeTone, typeof Check>> = {
 
 type PortSide = "left" | "right" | "top" | "bottom";
 /** A port sits on the left (inputs) or right (outputs) unless it names the top or bottom edge, for nodes stacked in one column. */
-export type NodePort = { id: string; label: string; side?: "top" | "bottom" };
+/** offset: where a top or bottom port sits along the edge, in percent (centre when left out). */
+export type NodePort = { id: string; label: string; side?: "top" | "bottom"; offset?: number };
 const HANDLE_POSITION: Record<PortSide, Position> = { left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom };
 
 /** Port positions: the first port sits beside the header, the rest step down from there. */
@@ -148,7 +149,7 @@ export function NodeFrame({ step, title, status, tone, width, inputs = [], outpu
   const Icon = TONE_ICON[tone];
   return <Frame $width={width} $tone={tone} aria-label={`${step}. ${title}`}>
     {inputs.map((port, index) => { const side: PortSide = port.side ?? "left"; return <span key={port.id}>
-      <Handle type="target" id={port.id} position={HANDLE_POSITION[side]} isConnectable={false} style={side === "left" ? { top: portTop(index) } : undefined} />
+      <Handle type="target" id={port.id} position={HANDLE_POSITION[side]} isConnectable={false} style={side === "left" ? { top: portTop(index) } : port.offset ? { left: `${port.offset}%` } : undefined} />
       {!port.side && <Port className="type-xsmall-thin" $side={side} $top={portTop(index)}>{port.label}</Port>}
     </span>; })}
     <Header className="itda-node-drag">
@@ -159,7 +160,7 @@ export function NodeFrame({ step, title, status, tone, width, inputs = [], outpu
     </Header>
     <Body className="nodrag nowheel nopan">{children}</Body>
     {outputs.map((port, index) => { const side: PortSide = port.side ?? "right"; return <span key={port.id}>
-      <Handle type="source" id={port.id} position={HANDLE_POSITION[side]} isConnectable={false} style={side === "right" ? { top: portTop(index) } : undefined} />
+      <Handle type="source" id={port.id} position={HANDLE_POSITION[side]} isConnectable={false} style={side === "right" ? { top: portTop(index) } : port.offset ? { left: `${port.offset}%` } : undefined} />
       {!port.side && <Port className="type-xsmall-thin" $side={side} $top={portTop(index)}>{port.label}</Port>}
     </span>; })}
   </Frame>;

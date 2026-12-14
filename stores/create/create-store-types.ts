@@ -53,6 +53,8 @@ export type WorkspaceSlice = CreateWorkspaceSnapshot & {
   /** Replace the whole list with one cut per settings (a set the user can then edit cut by cut). */
   setBatchMakes: (makes: MakeSettings[]) => void;
   /** Turn a preset entry into its cuts in place, each keeping the preset's quantity. */
+  /** Appends cuts, skipping any already in the list. */
+  addBatchMakes: (makes: MakeSettings[]) => void;
   expandPresetEntry: (id: string) => void;
   setProductImage: (image: string | null) => void;
   setProductCategory: (category: string) => void;

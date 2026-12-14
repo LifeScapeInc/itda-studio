@@ -39,11 +39,11 @@ const DEFAULT_POSITIONS: Record<keyof typeof NODE_TYPES, NodePosition> = {
   reference: { x: 0, y: 400 },
   brand: { x: 0, y: 860 },
   cuts: { x: 380, y: 0 },
-  generate: { x: 380, y: 500 },
-  style: { x: 380, y: 780 },
-  results: { x: 840, y: 0 },
-  evaluation: { x: 1580, y: 0 },
-  upscale: { x: 1580, y: 480 },
+  style: { x: 760, y: 0 },
+  generate: { x: 380, y: 580 },
+  results: { x: 1180, y: 0 },
+  evaluation: { x: 1920, y: 0 },
+  upscale: { x: 1920, y: 480 },
 };
 
 const Canvas = styled.section`

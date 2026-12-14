@@ -221,7 +221,7 @@ export function StyleNode() {
   const changes = useStyleChangeCount();
   return <NodeFrame step={5} title="연출" width={NODE_WIDTH.style}
     status={changes ? `${changes}개 변경` : "선택"} tone={changes ? "done" : "optional"}
-    outputs={[{ id: "style", label: "연출", side: "top" }]}>
+    outputs={[{ id: "style", label: "연출", side: "bottom" }]}>
     <StyleBody />
   </NodeFrame>;
 }
@@ -233,7 +233,7 @@ export function GenerateNode() {
   const cutCount = useCreateStore(state => getBatchCount(state.batchEntries));
   return <NodeFrame step={6} title="생성" width={NODE_WIDTH.generate}
     status={isGenerating ? "생성 중..." : ready ? `${cutCount}장 준비` : "대기"} tone={isGenerating ? "running" : ready ? "ready" : "idle"}
-    inputs={[{ id: "product", label: "제품" }, { id: "reference", label: "레퍼런스" }, { id: "brand", label: "브랜드" }, { id: "cuts", label: "컷 구성", side: "top" }, { id: "style", label: "연출", side: "bottom" }]}
+    inputs={[{ id: "product", label: "제품" }, { id: "reference", label: "레퍼런스" }, { id: "brand", label: "브랜드" }, { id: "cuts", label: "컷 구성", side: "top", offset: 30 }, { id: "style", label: "연출", side: "top", offset: 70 }]}
     outputs={[{ id: "cuts", label: "컷" }]}>
     <GenerateBody />
   </NodeFrame>;

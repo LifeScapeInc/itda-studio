@@ -21,14 +21,22 @@ export type GenerationPreset = { id: string; kind: "preset"; presetId: PresetId;
 export type BatchEntry = GenerationMake | GenerationPreset;
 const make = (composition: GenerationComposition, ratio: BatchRatio, purpose: GenerationPurpose = "general"): MakeSettings => ({ purpose, composition, ratio });
 
-// Preset decomposition: docs/generation-preset-decomposition.md, template mapping.
+// Each set is one channel. No two sets share an identical cut (same purpose, composition and ratio),
+// so combining sets never generates the same image twice. "angle" stays only for saved workspaces.
 export const GENERATION_PRESETS: Record<PresetId, { label: string; makes: MakeSettings[]; }> = {
-  detail: { label: "상세페이지", makes: [make("standard", "3:4"), make("three_quarter", "1:1"), make("detail", "1:1"), make("environmental", "16:9")] },
-  sns: { label: "SNS", makes: [make("standard", "1:1"), make("environmental", "4:5"), make("standard", "9:16", "story"), make("standard", "1:1", "banner")] },
-  ad: { label: "광고", makes: [make("standard", "16:9", "banner"), make("standard", "9:16", "banner"), make("standard", "1:1", "thumbnail")] },
-  lookbook: { label: "룩북", makes: [make("standard", "3:4"), make("side", "3:4"), make("environmental", "3:4"), make("detail", "3:4")] },
+  detail: { label: "상세페이지", makes: [make("standard", "3:4"), make("three_quarter", "3:4"), make("side", "3:4"), make("detail", "1:1")] },
+  sns: { label: "SNS", makes: [make("environmental", "4:5"), make("detail", "4:5"), make("standard", "9:16", "story")] },
+  ad: { label: "광고", makes: [make("environmental", "16:9", "banner"), make("standard", "9:16", "banner"), make("three_quarter", "1:1", "thumbnail")] },
+  lookbook: { label: "룩북", makes: [make("environmental", "3:2"), make("reverse", "3:2"), make("low_angle", "3:2"), make("side", "3:2")] },
   angle: { label: "앵글 변주", makes: [make("detail", "3:2"), make("reverse", "3:2"), make("standard", "3:2"), make("low_angle", "3:2"), make("environmental", "3:2")] },
 };
+/** Sets offered when building a batch; "angle" overlaps 룩북 and every cut already changes the camera. */
+export const PRESET_ORDER: PresetId[] = ["detail", "sns", "ad", "lookbook"];
+export const isSameMake = (a: MakeSettings, b: MakeSettings) => a.purpose === b.purpose && a.composition === b.composition && a.ratio === b.ratio;
+/** Union of the given sets in order, each identical cut kept once. */
+export function mergePresetMakes(ids: PresetId[]): MakeSettings[] {
+  return ids.flatMap(id => GENERATION_PRESETS[id].makes).filter((settings, index, all) => all.findIndex(other => isSameMake(other, settings)) === index);
+}
 export const BATCH_RESOLUTIONS: Record<BatchRatio, string> = {
   "1:1": "1024×1024", "3:4": "1152×1536", "4:5": "1024×1280",
   "9:16": "1152×2048", "16:9": "2048×1152", "3:2": "1536×1024",
