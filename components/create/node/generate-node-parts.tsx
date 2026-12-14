@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import styled, { css } from "styled-components";
 import { useShallow } from "zustand/react/shallow";
-import { Check, ChevronDown, ChevronRight, Layers, Minus, Plus, Trash2, X } from "lucide-react";
+import { Check, Layers, Minus, Plus, Trash2, X } from "lucide-react";
 import { useCreateStore } from "@/stores/useCreateStore";
 import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
 import {
@@ -142,75 +142,67 @@ const SetCard = styled.button`
   ${focusRing} ${hover}
 `;
 const Strip = styled.span<{ $count: number }>`
-  display: grid; height: 56px; grid-template-columns: repeat(${({ $count }) => $count}, 1fr); gap: 1px; background: var(--color-border);
+  display: grid; height: 52px; grid-template-columns: repeat(${({ $count }) => $count}, 1fr); gap: 1px; background: var(--color-border);
   > span { position: relative; overflow: hidden; background: var(--color-main-neutral); }
   img { object-fit: cover; }
 `;
 const CustomStrip = styled.span`
-  display: grid; height: 56px; place-items: center; background: var(--color-main-neutral-light); color: var(--color-label-studio-comment);
-  svg { width: 20px; height: 20px; }
+  display: grid; height: 52px; place-items: center; background: var(--color-main-neutral-light); color: var(--color-label-studio-comment);
+  svg { width: 18px; height: 18px; }
 `;
 const SetMeta = styled.span`
-  display: flex; flex-direction: column; gap: 2px; padding: var(--space-2xs) 10px;
-  b { display: flex; justify-content: space-between; gap: var(--space-3xs); font-size: 13px; font-weight: 500; }
-  b span, small { color: var(--color-label-studio-comment); font-size: 12px; font-weight: 400; }
+  display: flex; justify-content: space-between; gap: var(--space-3xs); padding: var(--space-2xs) 10px; font-size: 13px; font-weight: 500;
+  span { color: var(--color-label-studio-comment); font-size: 12px; font-weight: 400; }
 `;
 
 function SetChooser({ onPick, onCustom, onCancel }: { onPick: (id: PresetId) => void; onCustom: () => void; onCancel?: () => void }) {
   return <>
-    <SectionHead><h4>무엇을 만들까요?</h4>{onCancel && <TextButton type="button" onClick={onCancel}>취소</TextButton>}</SectionHead>
+    {onCancel && <SectionHead><Hint>바꿀 세트를 고르세요</Hint><TextButton type="button" onClick={onCancel}>취소</TextButton></SectionHead>}
     <Sets>
       {(Object.keys(GENERATION_PRESETS) as PresetId[]).map(id => {
-        const samples = PRESET_SAMPLES[id];
-        return <SetCard type="button" key={id} onClick={() => onPick(id)}>
-          <Strip $count={samples.length} aria-hidden="true">{samples.map(image => <span key={image.src}><Image src={image} alt="" fill sizes="48px" /></span>)}</Strip>
-          <SetMeta><b>{GENERATION_PRESETS[id].label}<span>{GENERATION_PRESETS[id].makes.length}장</span></b><small>{PRESET_UI[id]}</small></SetMeta>
+        const samples = PRESET_SAMPLES[id].slice(0, 3);
+        return <SetCard type="button" key={id} title={PRESET_UI[id]} onClick={() => onPick(id)}>
+          <Strip $count={samples.length} aria-hidden="true">{samples.map(image => <span key={image.src}><Image src={image} alt="" fill sizes="56px" /></span>)}</Strip>
+          <SetMeta>{GENERATION_PRESETS[id].label}<span>{GENERATION_PRESETS[id].makes.length}장</span></SetMeta>
         </SetCard>;
       })}
       <SetCard type="button" onClick={onCustom}>
         <CustomStrip aria-hidden="true"><Plus /></CustomStrip>
-        <SetMeta><b>직접 구성<span>1장부터</span></b><small>컷을 하나씩 추가</small></SetMeta>
+        <SetMeta>직접 구성<span>1장</span></SetMeta>
       </SetCard>
     </Sets>
-    <Hint>세트를 고른 뒤에도 컷마다 바꾸고 추가·삭제할 수 있습니다.</Hint>
   </>;
 }
 
-/* ───────────── 2. Cut cards ───────────── */
+/* ───────────── 2. Cut rows ───────────── */
 
-const Cuts = styled.div`display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2xs);`;
-const Card = styled.div<{ $selected: boolean; $wide?: boolean }>`
-  position: relative; min-width: 0; overflow: hidden; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface);
-  ${({ $wide }) => $wide && css`grid-column: 1 / -1;`}
-  ${({ $selected }) => $selected && css`border-color: var(--color-label-studio-black); box-shadow: 0 0 0 1px var(--color-label-studio-black);`}
+const Rows = styled.div`
+  display: flex; max-height: 320px; flex-direction: column; overflow-y: auto; border: 1px solid var(--color-border); border-radius: 6px;
 `;
-const CardMain = styled.button`
-  display: flex; width: 100%; flex-direction: column; padding: 0; border: 0; background: transparent; color: var(--color-label-studio-black);
-  font: inherit; text-align: left; cursor: pointer;
-  &:hover > span:first-child { background: var(--color-main-neutral); }
-  &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: -2px; border-radius: 6px; }
+const RowItem = styled.div<{ $selected: boolean }>`
+  position: relative; display: flex; flex: none; align-items: center; border-bottom: 1px solid var(--color-border);
+  background: ${({ $selected }) => $selected ? "var(--color-main-neutral)" : "var(--color-surface)"};
+  &:last-child { border-bottom: 0; }
 `;
-const Stage = styled.span`
-  display: grid; height: 100px; place-items: center; border-bottom: 1px solid var(--color-border); background: var(--color-main-neutral-light);
-  transition: background-color 120ms ease;
-  @media (prefers-reduced-motion: reduce) { transition: none; }
+const RowMain = styled.button`
+  display: flex; min-width: 0; flex: 1; align-items: center; gap: 10px; padding: 6px 96px 6px 8px; border: 0; background: transparent;
+  color: var(--color-label-studio-black); font: inherit; text-align: left; cursor: pointer;
+  &:hover { background: var(--color-main-neutral-light); }
+  &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: -2px; }
+  > span:last-child { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+  b { overflow: hidden; font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+  small { overflow: hidden; color: var(--color-label-studio-comment); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+`;
+const Thumb = styled.span`
+  display: grid; width: 44px; height: 44px; flex: none; place-items: center; border-radius: 4px; background: var(--color-main-neutral-light);
 `;
 const Frame = styled.span`
   display: grid; place-items: center; border: 1.5px solid var(--color-label-studio-comment); border-radius: 2px;
   background: var(--color-surface); color: var(--color-label-studio-comment);
-  svg { width: 80%; max-width: 64px; height: auto; }
-`;
-const CardInfo = styled.span`
-  display: flex; min-height: 50px; flex-direction: column; justify-content: center; gap: 2px; padding: 6px 84px 6px 10px;
-  b { overflow: hidden; font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-  small { overflow: hidden; color: var(--color-label-studio-comment); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-`;
-const Index = styled.span`
-  position: absolute; top: 6px; left: 6px; min-width: 18px; padding: 1px 4px; border: 1px solid var(--color-border); border-radius: 3px;
-  background: var(--color-surface); color: var(--color-label-studio-comment); font: 12px/1.2 Inter, sans-serif; text-align: center; pointer-events: none;
+  svg { width: 90%; height: auto; }
 `;
 const Stepper = styled.span`
-  position: absolute; right: 8px; bottom: 12px; display: flex; height: 26px; align-items: center; border: 1px solid var(--color-border); border-radius: 4px;
+  position: absolute; right: 8px; display: flex; height: 26px; align-items: center; border: 1px solid var(--color-border); border-radius: 4px;
   background: var(--color-surface);
   button { display: grid; width: 22px; height: 24px; place-items: center; padding: 0; border: 0; background: transparent; color: var(--color-label-studio-comment); cursor: pointer; }
   button:hover:not(:disabled) { color: var(--color-label-studio-black); }
@@ -219,17 +211,7 @@ const Stepper = styled.span`
   svg { width: 12px; height: 12px; }
   output { min-width: 18px; font: 12px Inter, sans-serif; font-variant-numeric: tabular-nums; text-align: center; }
 `;
-const AddCut = styled.button`
-  display: flex; height: 36px; align-items: center; justify-content: center; gap: var(--space-3xs); border: 1px dashed var(--color-border); border-radius: 6px;
-  background: transparent; color: var(--color-label-studio-comment); font: inherit; font-size: 12px; cursor: pointer;
-  svg { width: 14px; height: 14px; }
-  &:hover { background: var(--color-main-neutral-light); color: var(--color-label-studio-black); }
-  ${focusRing} ${hover}
-`;
-const PresetGlyphs = styled.span`
-  display: flex; gap: 6px; color: var(--color-label-studio-comment);
-  svg { width: 40px; height: 28px; padding: 2px; border: 1px solid var(--color-border); border-radius: 2px; background: var(--color-surface); }
-`;
+const ListActions = styled.div`display: flex; justify-content: space-between;`;
 
 function QuantityStepper({ entry, label }: { entry: BatchEntry; label: string }) {
   const setQuantity = useCreateStore(state => state.setEntryQuantity);
@@ -240,39 +222,29 @@ function QuantityStepper({ entry, label }: { entry: BatchEntry; label: string })
   </Stepper>;
 }
 
-function CutCard({ entry, index, selected, onOpen }: { entry: GenerationMake; index: number; selected: boolean; onOpen: () => void }) {
+function CutRow({ entry, index, selected, onOpen }: { entry: GenerationMake; index: number; selected: boolean; onOpen: () => void }) {
   const ui = COMPOSITION_UI[entry.composition];
-  const box = ratioBox(entry.ratio, 120, 76);
   const label = `컷 ${index}`;
-  return <Card $selected={selected}>
-    <CardMain type="button" aria-haspopup="dialog" aria-expanded={selected} aria-label={`${label} 편집: ${ui.label}, ${PURPOSE_UI[entry.purpose].label}, ${entry.ratio}`} onClick={onOpen}>
-      <Stage><Frame style={box}><CompositionGlyph id={entry.composition} /></Frame></Stage>
-      <CardInfo><b>{ui.label}</b><small>{PURPOSE_UI[entry.purpose].label} · {entry.ratio}</small></CardInfo>
-    </CardMain>
-    <Index aria-hidden="true">{index}</Index>
+  return <RowItem $selected={selected} data-cut-card>
+    <RowMain type="button" aria-haspopup="dialog" aria-expanded={selected} aria-label={`${label} 편집: ${ui.label}, ${PURPOSE_UI[entry.purpose].label}, ${entry.ratio}`} onClick={onOpen}>
+      <Thumb aria-hidden="true"><Frame style={ratioBox(entry.ratio, 36, 36)}><CompositionGlyph id={entry.composition} /></Frame></Thumb>
+      <span><b>{ui.label}</b><small>{PURPOSE_UI[entry.purpose].label} · {entry.ratio}</small></span>
+    </RowMain>
     <QuantityStepper entry={entry} label={label} />
-  </Card>;
+  </RowItem>;
 }
 
 /** A set added from the panel view (or restored from history) stays one entry until it is opened up. */
-function PresetCard({ entry, index }: { entry: Extract<BatchEntry, { kind: "preset" }>; index: number }) {
+function PresetRow({ entry }: { entry: Extract<BatchEntry, { kind: "preset" }> }) {
   const expand = useCreateStore(state => state.expandPresetEntry);
-  const remove = useCreateStore(state => state.removeEntry);
   const preset = GENERATION_PRESETS[entry.presetId];
-  const label = `${preset.label} 세트`;
-  return <Card $selected={false} $wide>
-    <CardInfo style={{ paddingRight: 10, gap: 8 }}>
-      <SectionHead>
-        <h4>{label}<small>{preset.makes.length}장 × {entry.quantity}</small></h4>
-        <span>
-          <TextButton type="button" onClick={() => expand(entry.id)}><Layers />컷별로 펼치기</TextButton>
-          <TextButton type="button" aria-label={`${label} 삭제`} onClick={() => remove(entry.id)}><Trash2 /></TextButton>
-        </span>
-      </SectionHead>
-      <PresetGlyphs aria-hidden="true">{preset.makes.map((make, i) => <CompositionGlyph key={i} id={make.composition} />)}</PresetGlyphs>
-    </CardInfo>
-    <Index aria-hidden="true">{index}</Index>
-  </Card>;
+  return <RowItem $selected={false}>
+    <RowMain type="button" onClick={() => expand(entry.id)} title="컷별로 펼쳐서 고칩니다">
+      <Thumb aria-hidden="true"><Layers size={18} /></Thumb>
+      <span><b>{preset.label} 세트</b><small>{preset.makes.length}장 · 눌러서 컷별로 펼치기</small></span>
+    </RowMain>
+    <QuantityStepper entry={entry} label={`${preset.label} 세트`} />
+  </RowItem>;
 }
 
 /* ───────────── 3. Editing one cut ───────────── */
@@ -373,9 +345,9 @@ function CutEditor({ entry, index, onClose }: { entry: GenerationMake; index: nu
   </Popover>;
 }
 
-/* ───────────── The shot list as a whole ───────────── */
+/* ───────────── 4. 컷 구성 node body ───────────── */
 
-export function CutList() {
+export function CutsBody() {
   const entries = useCreateStore(state => state.batchEntries);
   const setBatchMakes = useCreateStore(state => state.setBatchMakes);
   const addMake = useCreateStore(state => state.addMake);
@@ -398,43 +370,27 @@ export function CutList() {
       onCancel={pristine ? undefined : () => setChoosing(false)} />;
   }
 
-  const total = getBatchCount(entries);
   return <>
-    <SectionHead>
-      <h4>컷 구성<small>{total}장</small></h4>
-      <TextButton type="button" onClick={() => { setEditingId(null); setChoosing(true); }}>세트 다시 고르기</TextButton>
-    </SectionHead>
-    <Cuts>
+    <Rows>
       {entries.map((entry, i) => entry.kind === "preset"
-        ? <PresetCard key={entry.id} entry={entry} index={i + 1} />
-        : <div key={entry.id} data-cut-card style={{ display: "contents" }}>
-          <CutCard entry={entry} index={i + 1} selected={editingId === entry.id}
-            onOpen={() => setEditingId(current => current === entry.id ? null : entry.id)} />
-        </div>)}
-    </Cuts>
-    <AddCut type="button" data-cut-card onClick={() => {
-      addMake();
-      const next = useCreateStore.getState().batchEntries;
-      setEditingId(next[next.length - 1]?.id ?? null);
-    }}><Plus />컷 추가</AddCut>
+        ? <PresetRow key={entry.id} entry={entry} />
+        : <CutRow key={entry.id} entry={entry} index={i + 1} selected={editingId === entry.id}
+          onOpen={() => setEditingId(current => current === entry.id ? null : entry.id)} />)}
+    </Rows>
+    <ListActions>
+      <TextButton type="button" data-cut-card onClick={() => {
+        addMake();
+        const next = useCreateStore.getState().batchEntries;
+        setEditingId(next[next.length - 1]?.id ?? null);
+      }}><Plus />컷 추가</TextButton>
+      <TextButton type="button" onClick={() => { setEditingId(null); setChoosing(true); }}>세트 바꾸기</TextButton>
+    </ListActions>
     {editing && <CutEditor entry={editing} index={entries.indexOf(editing) + 1} onClose={() => setEditingId(null)} />}
   </>;
 }
 
-/* ───────────── 4. Styling shared by every cut ───────────── */
+/* ───────────── 5. 연출 node body ───────────── */
 
-const StyleToggle = styled.button`
-  display: flex; width: 100%; align-items: center; gap: var(--space-2xs); padding: 10px var(--space-xs); border: 1px solid var(--color-border); border-radius: 6px;
-  background: var(--color-surface); color: var(--color-label-studio-black); font: inherit; text-align: left; cursor: pointer;
-  > span { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 3px; }
-  b { font-size: 13px; font-weight: 500; }
-  b small, > span > small { color: var(--color-label-studio-comment); font-size: 12px; font-weight: 400; }
-  > span > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  > svg { width: 14px; height: 14px; flex: none; color: var(--color-label-studio-comment); }
-  &:hover { background: var(--color-main-neutral-light); }
-  ${focusRing} ${hover}
-`;
-const StyleBody = styled.div`display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-3xs) 0 0;`;
 const Group = styled.div`
   display: flex; flex-direction: column; gap: 6px;
   > div:first-child { display: flex; justify-content: space-between; font-size: 13px; font-weight: 500; }
@@ -451,7 +407,7 @@ const Pill = styled.button<{ $on: boolean; $keep?: boolean }>`
 `;
 const Swatch = styled.i`width: 12px; height: 12px; flex: none; border: 1px solid var(--color-border); border-radius: 2px;`;
 const Direction = styled.textarea`
-  width: 100%; min-height: 60px; padding: var(--space-2xs) 10px; resize: vertical; border: 1px solid var(--color-border); border-radius: 6px;
+  width: 100%; min-height: 56px; padding: var(--space-2xs) 10px; resize: vertical; border: 1px solid var(--color-border); border-radius: 6px;
   background: var(--color-surface); color: var(--color-label-studio-black); font: inherit; font-size: 12px; line-height: 1.5;
   &::placeholder { color: var(--color-label-studio-comment); }
   &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: -1px; }
@@ -459,15 +415,15 @@ const Direction = styled.textarea`
 
 const VISIBLE_OPTIONS = 6;
 
-function OptionGroup({ title, note, options, isOn, onPick, keep, swatch, multi }: {
-  title: string; note: string; options: string[]; isOn: (option: string) => boolean; onPick: (option: string) => void;
+function OptionGroup({ title, options, isOn, onPick, keep, swatch, multi }: {
+  title: string; options: string[]; isOn: (option: string) => boolean; onPick: (option: string) => void;
   keep?: string; swatch?: boolean; multi?: boolean;
 }) {
   const [more, setMore] = useState(false);
   const selectedHidden = options.slice(VISIBLE_OPTIONS).some(isOn);
   const shown = more || selectedHidden ? options : options.slice(0, VISIBLE_OPTIONS);
   return <Group>
-    <div>{title}<span>{note}</span></div>
+    <div>{title}{multi && <span>여러 개</span>}</div>
     <Pills role={multi ? "group" : "radiogroup"} aria-label={title}>
       {shown.map(option => <Pill key={option} type="button" $on={isOn(option)} $keep={option === keep}
         role={multi ? undefined : "radio"} aria-checked={multi ? undefined : isOn(option)} aria-pressed={multi ? isOn(option) : undefined}
@@ -476,64 +432,45 @@ function OptionGroup({ title, note, options, isOn, onPick, keep, swatch, multi }
         {swatch && LIGHT_SWATCH[option] && <Swatch style={{ background: LIGHT_SWATCH[option] }} aria-hidden="true" />}
         {option}
       </Pill>)}
-      {!more && !selectedHidden && options.length > VISIBLE_OPTIONS && <TextButton type="button" onClick={() => setMore(true)}>+{options.length - VISIBLE_OPTIONS} 더보기</TextButton>}
+      {!more && !selectedHidden && options.length > VISIBLE_OPTIONS && <TextButton type="button" onClick={() => setMore(true)}>+{options.length - VISIBLE_OPTIONS}</TextButton>}
     </Pills>
   </Group>;
 }
 
-export function StyleSection() {
-  const [open, setOpen] = useState(false);
+/** How many of the four styling controls differ from "keep the original". */
+export function useStyleChangeCount(): number {
+  return useCreateStore(state => [state.light !== KEEP, state.mood !== KEEP, state.props.length > 0, state.prompt.trim().length > 0].filter(Boolean).length);
+}
+
+export function StyleBody() {
   const { light, mood, props, prompt } = useCreateStore(useShallow(state => ({ light: state.light, mood: state.mood, props: state.props, prompt: state.prompt })));
   const setLight = useCreateStore(state => state.setLight);
   const setMood = useCreateStore(state => state.setMood);
   const toggleProp = useCreateStore(state => state.toggleProp);
   const setPrompt = useCreateStore(state => state.setPrompt);
-  const changed = light !== KEEP || mood !== KEEP || props.length > 0 || prompt.trim().length > 0;
-  const summary = [
-    `채광 ${light}`,
-    `무드 ${mood}`,
-    props.includes("소품 없음") ? "소품 없음" : props.length ? `소품 ${props.join(", ")}` : `소품 ${KEEP}`,
-    ...(prompt.trim() ? ["추가 디렉션 있음"] : []),
-  ].join(" · ");
+  const changed = useStyleChangeCount() > 0;
   const reset = () => {
     setLight(KEEP);
     setMood(KEEP);
     props.forEach(toggleProp);
     setPrompt("");
   };
-  return <div>
-    <StyleToggle type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}>
-      <span><b>연출 <small>· 모든 컷 공통</small></b><small>{summary}</small></span>
-      {open ? <ChevronDown /> : <ChevronRight />}
-    </StyleToggle>
-    {open && <StyleBody>
-      <SectionHead>
-        <Hint>바꾸고 싶은 것만 고르세요. 고르지 않으면 원본을 유지합니다.</Hint>
-        <TextButton type="button" disabled={!changed} onClick={reset}>초기화</TextButton>
-      </SectionHead>
-      <OptionGroup title="채광" note={light} options={LIGHT_OPTIONS} keep={KEEP} swatch isOn={option => light === option} onPick={setLight} />
-      <OptionGroup title="무드" note={mood} options={MOOD_OPTIONS} keep={KEEP} isOn={option => mood === option} onPick={setMood} />
-      <OptionGroup title="소품" note="여러 개 선택" options={PROP_OPTIONS} multi isOn={option => props.includes(option)} onPick={toggleProp} />
-      <Group>
-        <div>추가 디렉션<span>선택</span></div>
-        <Direction aria-label="추가 디렉션" placeholder="예: 바닥을 밝은 우드톤으로, 창밖에 나무가 보이게" value={prompt} onChange={event => setPrompt(event.target.value)} />
-      </Group>
-    </StyleBody>}
-  </div>;
+  return <>
+    <OptionGroup title="채광" options={LIGHT_OPTIONS} keep={KEEP} swatch isOn={option => light === option} onPick={setLight} />
+    <OptionGroup title="무드" options={MOOD_OPTIONS} keep={KEEP} isOn={option => mood === option} onPick={setMood} />
+    <OptionGroup title="소품" options={PROP_OPTIONS} multi isOn={option => props.includes(option)} onPick={toggleProp} />
+    <Group>
+      <div>추가 디렉션</div>
+      <Direction aria-label="추가 디렉션" placeholder="예: 바닥을 밝은 우드톤으로" value={prompt} onChange={event => setPrompt(event.target.value)} />
+    </Group>
+    {changed && <ListActions><span /><TextButton type="button" onClick={reset}>모두 원본으로</TextButton></ListActions>}
+  </>;
 }
 
-/* ───────────── Footer: quality next to the button it affects ───────────── */
+/* ───────────── 6. 생성 node body: quality next to the button it affects ───────────── */
 
-const Footer = styled.footer`
-  display: flex; flex-direction: column; gap: 10px; margin: 0 calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)); padding: var(--space-xs);
-  border-top: 1px solid var(--color-border); border-radius: 0 0 var(--radius-panel) var(--radius-panel);
-`;
-const QualityRow = styled.div`
-  display: flex; align-items: center; gap: 10px;
-  > span { flex: none; color: var(--color-label-studio-comment); font-size: 12px; }
-`;
 const Segments = styled.div`
-  display: grid; flex: 1; grid-template-columns: repeat(3, 1fr); overflow: hidden; border: 1px solid var(--color-border); border-radius: 6px;
+  display: grid; grid-template-columns: repeat(3, 1fr); overflow: hidden; border: 1px solid var(--color-border); border-radius: 6px;
 `;
 const Segment = styled.button<{ $on: boolean }>`
   height: 30px; border: 0; border-right: 1px solid var(--color-border); background: ${({ $on }) => $on ? "var(--color-main-neutral)" : "transparent"};
@@ -544,29 +481,29 @@ const Segment = styled.button<{ $on: boolean }>`
   &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: -2px; }
   ${hover}
 `;
-const FooterLinks = styled.div`display: flex; justify-content: flex-start;`;
 
-export function GenerateFooter({ blocked }: { blocked: string | null }) {
+export function GenerateBody() {
   const quality = useCreateStore(state => state.quality);
   const setQuality = useCreateStore(state => state.setQuality);
   const isGenerating = useCreateStore(state => state.isGenerating);
   const hasProduct = useCreateStore(state => Boolean(state.productImage));
+  const pristine = useCreateStore(state => isPristineBatch(state.batchEntries));
   const count = useCreateStore(state => getBatchCount(state.batchEntries));
   const requestGeneration = useCreateStore(state => state.requestGeneration);
   const mockMode = useAppSettingsStore(settings => settings.mockMode);
-  const label = isGenerating ? "생성 중..." : blocked ?? (!hasProduct ? "제품 이미지를 올려 주세요" : count ? `${count}장 생성하기` : "컷을 추가해 주세요");
-  return <Footer>
-    <QualityRow>
-      <span id="node-quality-label">품질</span>
+  const blocked = !hasProduct ? "제품 이미지 필요" : pristine ? "컷 구성 필요" : !count ? "컷을 추가해 주세요" : null;
+  return <>
+    <Group>
+      <div id="node-quality-label">품질</div>
       <Segments role="radiogroup" aria-labelledby="node-quality-label">
         {QUALITY_OPTIONS.map(option => <Segment key={option.id} type="button" role="radio" aria-checked={quality === option.id} $on={quality === option.id}
           title={option.description} onClick={() => setQuality(option.id)}>{QUALITY_UI[option.id]}</Segment>)}
       </Segments>
-    </QualityRow>
+    </Group>
     <PrimaryIconButton type="button" fullWidth height={42} labelClassName="type-xsmall-body"
-      disabled={Boolean(blocked) || !hasProduct || !count || isGenerating} onClick={() => void requestGeneration(mockMode)}>
-      {label}
+      disabled={Boolean(blocked) || isGenerating} onClick={() => void requestGeneration(mockMode)}>
+      {isGenerating ? "생성 중..." : blocked ?? `${count}장 생성하기`}
     </PrimaryIconButton>
-    <FooterLinks><PromptPreview variant="link" /></FooterLinks>
-  </Footer>;
+    <ListActions><PromptPreview variant="link" /><span /></ListActions>
+  </>;
 }

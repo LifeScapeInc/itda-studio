@@ -23,7 +23,7 @@ import { EvaluationScores } from "../settings/evaluation-scores";
 import { GeneratedProgressGrid } from "../staging/generated/generated-progress-grid";
 import { UpscaleControls } from "../upscale/upscale-controls";
 import { NodeFrame, type NodeTone } from "./node-frame";
-import { CutList, GenerateFooter, StyleSection, isPristineBatch } from "./generate-node-parts";
+import { CutsBody, GenerateBody, StyleBody, isPristineBatch, useStyleChangeCount } from "./generate-node-parts";
 
 /** Things nodes ask the canvas to do: dialogs live outside the zoomed canvas, and the panel view is one click away. */
 export type CreateNodeActions = {
@@ -39,7 +39,7 @@ function useNodeActions() {
   return actions;
 }
 
-export const NODE_WIDTH = { product: 280, reference: 280, brand: 280, generate: 400, results: 560, evaluation: 320, upscale: 360 } as const;
+export const NODE_WIDTH = { product: 280, reference: 280, brand: 280, cuts: 340, style: 340, generate: 340, results: 560, evaluation: 320, upscale: 360 } as const;
 
 const Hint = styled.p`margin: 0; color: var(--color-label-studio-comment); font-size: 12px; line-height: 1.5;`;
 const Row = styled.div`display: flex; align-items: center; justify-content: space-between; gap: var(--space-2xs);`;
@@ -205,24 +205,41 @@ export function BrandNode() {
   </NodeFrame>;
 }
 
-/* ───────────── 4. 생성 설정 ───────────── */
-export function GenerateNode() {
-  const isGenerating = useCreateStore(state => state.isGenerating);
-  const productImage = useCreateStore(state => state.productImage);
+/* ───────────── 4. 컷 구성 ───────────── */
+export function CutsNode() {
   const pristine = useCreateStore(state => isPristineBatch(state.batchEntries));
   const cutCount = useCreateStore(state => getBatchCount(state.batchEntries));
-  const status = isGenerating ? "생성 중..." : !productImage ? "제품 이미지 필요" : pristine ? "세트를 골라 주세요" : cutCount ? `${cutCount}장 준비` : "컷을 추가해 주세요";
-  return <NodeFrame step={4} title="생성 설정" width={NODE_WIDTH.generate}
-    status={status} tone={isGenerating ? "running" : productImage && cutCount && !pristine ? "ready" : "idle"}
-    inputs={[{ id: "product", label: "제품" }, { id: "reference", label: "레퍼런스" }, { id: "brand", label: "브랜드" }]}
-    outputs={[{ id: "cuts", label: "컷" }]}>
-    <CutList />
-    {!pristine && <StyleSection />}
-    <GenerateFooter blocked={pristine ? "세트를 골라 주세요" : null} />
+  return <NodeFrame step={4} title="컷 구성" width={NODE_WIDTH.cuts}
+    status={pristine ? "필수" : `${cutCount}장`} tone={pristine ? "required" : "done"}
+    outputs={[{ id: "cuts", label: "컷 구성", side: "bottom" }]}>
+    <CutsBody />
   </NodeFrame>;
 }
 
-/* ───────────── 5. 결과 ───────────── */
+/* ───────────── 5. 연출 (선택) ───────────── */
+export function StyleNode() {
+  const changes = useStyleChangeCount();
+  return <NodeFrame step={5} title="연출" width={NODE_WIDTH.style}
+    status={changes ? `${changes}개 변경` : "선택"} tone={changes ? "done" : "optional"}
+    outputs={[{ id: "style", label: "연출", side: "top" }]}>
+    <StyleBody />
+  </NodeFrame>;
+}
+
+/* ───────────── 6. 생성 ───────────── */
+export function GenerateNode() {
+  const isGenerating = useCreateStore(state => state.isGenerating);
+  const ready = useCreateStore(state => Boolean(state.productImage) && !isPristineBatch(state.batchEntries) && getBatchCount(state.batchEntries) > 0);
+  const cutCount = useCreateStore(state => getBatchCount(state.batchEntries));
+  return <NodeFrame step={6} title="생성" width={NODE_WIDTH.generate}
+    status={isGenerating ? "생성 중..." : ready ? `${cutCount}장 준비` : "대기"} tone={isGenerating ? "running" : ready ? "ready" : "idle"}
+    inputs={[{ id: "product", label: "제품" }, { id: "reference", label: "레퍼런스" }, { id: "brand", label: "브랜드" }, { id: "cuts", label: "컷 구성", side: "top" }, { id: "style", label: "연출", side: "bottom" }]}
+    outputs={[{ id: "cuts", label: "컷" }]}>
+    <GenerateBody />
+  </NodeFrame>;
+}
+
+/* ───────────── 7. 결과 ───────────── */
 export function ResultsNode() {
   const { projectId, openImage } = useNodeActions();
   const mockMode = useAppSettingsStore(state => state.mockMode);
@@ -238,7 +255,7 @@ export function ResultsNode() {
   const done = shots.filter(shot => shot.status === "done").length;
   const failed = shots.filter(shot => shot.status === "error").length;
   const status = isGenerating ? `생성 중... ${done}/${shots.length}` : shots.length ? `${done}장${failed ? ` · 실패 ${failed}장` : ""}` : "대기";
-  return <NodeFrame step={5} title="결과" width={NODE_WIDTH.results}
+  return <NodeFrame step={7} title="결과" width={NODE_WIDTH.results}
     status={status} tone={isGenerating ? "running" : failed ? "error" : shots.length ? "done" : "idle"}
     inputs={[{ id: "cuts", label: "컷" }]}
     outputs={[{ id: "selected", label: "선택한 컷" }]}>
@@ -254,7 +271,7 @@ export function ResultsNode() {
   </NodeFrame>;
 }
 
-/* ───────────── 6. 평가 ───────────── */
+/* ───────────── 8. 평가 ───────────── */
 export function EvaluationNode() {
   const selectedId = useCreateStore(state => state.selectedShotId);
   const selected = useCreateStore(state => state.generationShots.find(shot => shot.id === selectedId && shot.status === "done" && shot.imageUrl));
@@ -264,7 +281,7 @@ export function EvaluationNode() {
   const overall = selected ? getOverallScore(selected, Boolean(getGenerationBrand(metadata))) : undefined;
   const label = overall === undefined ? "unscored" : labelForScore(overall);
   const status = !selected ? "컷 선택 대기" : pending ? "평가 중..." : overall === undefined ? REVIEW_LABEL_TEXT.unscored : `${REVIEW_LABEL_TEXT[label]} · ${overall.toFixed(1)}`;
-  return <NodeFrame step={6} title="평가" width={NODE_WIDTH.evaluation}
+  return <NodeFrame step={8} title="평가" width={NODE_WIDTH.evaluation}
     status={status} tone={!selected ? "idle" : pending ? "running" : label === "unscored" ? "idle" : label}
     inputs={[{ id: "selected", label: "선택한 컷" }]}>
     <EvaluationBox><EvaluationScores /></EvaluationBox>
@@ -272,7 +289,7 @@ export function EvaluationNode() {
   </NodeFrame>;
 }
 
-/* ───────────── 7. 해상도 개선 ───────────── */
+/* ───────────── 9. 해상도 개선 ───────────── */
 export function UpscaleNode() {
   const { openImage, openPanelView } = useNodeActions();
   const upscale = useCreateStore(useShallow(upscaleSelection));
@@ -281,7 +298,7 @@ export function UpscaleNode() {
   const useReference = useUpscaleStore(state => upscale ? (state.drafts[upscale.key] ?? EMPTY_UPSCALE_DRAFT).useReference : false);
   const status = !upscale ? "컷 1장 선택" : result?.status === "running" ? "해상도 개선 중..." : result?.status === "done" ? `완료 · ${result.scale}배` : result?.status === "error" ? "실패" : upscale.uploaded ? "업로드 이미지" : "준비됨";
   const tone: NodeTone = !upscale ? "idle" : result?.status === "running" ? "running" : result?.status === "done" ? "done" : result?.status === "error" ? "error" : "ready";
-  return <NodeFrame step={7} title="해상도 개선" width={NODE_WIDTH.upscale} status={status} tone={tone}
+  return <NodeFrame step={9} title="해상도 개선" width={NODE_WIDTH.upscale} status={status} tone={tone}
     inputs={[{ id: "selected", label: "선택한 컷" }]}>
     {upscale?.shot.imageUrl ? <>
       <UpscaleBox>

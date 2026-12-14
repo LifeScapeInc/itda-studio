@@ -98,11 +98,12 @@ const Body = styled.div`
   padding: var(--space-xs);
   cursor: default;
 `;
-const Port = styled.span<{ $side: "left" | "right"; $top: number }>`
+const Port = styled.span<{ $side: PortSide; $top: number }>`
   position: absolute;
-  top: ${({ $top }) => $top}px;
-  ${({ $side }) => $side === "left" ? "right: calc(100% + 10px);" : "left: calc(100% + 10px);"}
-  transform: translateY(-50%);
+  ${({ $side, $top }) => $side === "left" ? `top: ${$top}px; right: calc(100% + 10px); transform: translateY(-50%);`
+    : $side === "right" ? `top: ${$top}px; left: calc(100% + 10px); transform: translateY(-50%);`
+    : $side === "top" ? "bottom: calc(100% + 6px); left: calc(50% + 10px);"
+    : "top: calc(100% + 6px); left: calc(50% + 10px);"}
   color: var(--color-label-studio-comment);
   white-space: nowrap;
   pointer-events: none;
@@ -120,7 +121,10 @@ const TONE_ICON: Partial<Record<NodeTone, typeof Check>> = {
   rejected: CircleX,
 };
 
-export type NodePort = { id: string; label: string };
+type PortSide = "left" | "right" | "top" | "bottom";
+/** A port sits on the left (inputs) or right (outputs) unless it names the top or bottom edge, for nodes stacked in one column. */
+export type NodePort = { id: string; label: string; side?: "top" | "bottom" };
+const HANDLE_POSITION: Record<PortSide, Position> = { left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom };
 
 /** Port positions: the first port sits beside the header, the rest step down from there. */
 const portTop = (index: number) => 22 + index * 28;
@@ -143,10 +147,10 @@ export function NodeFrame({ step, title, status, tone, width, inputs = [], outpu
 }) {
   const Icon = TONE_ICON[tone];
   return <Frame $width={width} $tone={tone} aria-label={`${step}. ${title}`}>
-    {inputs.map((port, index) => <span key={port.id}>
-      <Handle type="target" id={port.id} position={Position.Left} isConnectable={false} style={{ top: portTop(index) }} />
-      <Port className="type-xsmall-thin" $side="left" $top={portTop(index)}>{port.label}</Port>
-    </span>)}
+    {inputs.map((port, index) => { const side: PortSide = port.side ?? "left"; return <span key={port.id}>
+      <Handle type="target" id={port.id} position={HANDLE_POSITION[side]} isConnectable={false} style={side === "left" ? { top: portTop(index) } : undefined} />
+      {!port.side && <Port className="type-xsmall-thin" $side={side} $top={portTop(index)}>{port.label}</Port>}
+    </span>; })}
     <Header className="itda-node-drag">
       <Step className="type-xsmall-thin" aria-hidden="true">{step}</Step>
       <h3 className="type-small-head">{title}</h3>
@@ -154,9 +158,9 @@ export function NodeFrame({ step, title, status, tone, width, inputs = [], outpu
       <Status $tone={tone} title={status}>{Icon && <Icon aria-hidden="true" />}<span>{status}</span></Status>
     </Header>
     <Body className="nodrag nowheel nopan">{children}</Body>
-    {outputs.map((port, index) => <span key={port.id}>
-      <Handle type="source" id={port.id} position={Position.Right} isConnectable={false} style={{ top: portTop(index) }} />
-      <Port className="type-xsmall-thin" $side="right" $top={portTop(index)}>{port.label}</Port>
-    </span>)}
+    {outputs.map((port, index) => { const side: PortSide = port.side ?? "right"; return <span key={port.id}>
+      <Handle type="source" id={port.id} position={HANDLE_POSITION[side]} isConnectable={false} style={side === "right" ? { top: portTop(index) } : undefined} />
+      {!port.side && <Port className="type-xsmall-thin" $side={side} $top={portTop(index)}>{port.label}</Port>}
+    </span>; })}
   </Frame>;
 }

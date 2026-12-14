@@ -11,7 +11,8 @@ import { useCreateViewStore, type NodePosition } from "@/stores/useCreateViewSto
 import type { ReferenceLibraryData } from "@/system/create/reference-library";
 import { ReferenceLibraryModal } from "../preparation/reference-library-modal";
 import { GeneratedImageLightbox } from "../staging/generated/generated-image-lightbox";
-import { BrandNode, CreateNodeContext, EvaluationNode, GenerateNode, ProductNode, ReferenceNode, ResultsNode, UpscaleNode, type CreateNodeActions } from "./create-nodes";
+import { isPristineBatch, useStyleChangeCount } from "./generate-node-parts";
+import { BrandNode, CreateNodeContext, CutsNode, EvaluationNode, GenerateNode, ProductNode, ReferenceNode, ResultsNode, StyleNode, UpscaleNode, type CreateNodeActions } from "./create-nodes";
 
 const FIT_VIEW = { padding: 0.08, maxZoom: 1 };
 
@@ -19,21 +20,30 @@ const NODE_TYPES = {
   product: ProductNode,
   reference: ReferenceNode,
   brand: BrandNode,
+  cuts: CutsNode,
+  style: StyleNode,
   generate: GenerateNode,
   results: ResultsNode,
   evaluation: EvaluationNode,
   upscale: UpscaleNode,
 };
 
-/** Left to right: inputs → settings → results → evaluation / upscale. */
+/**
+ * Left to right: images in → run → results → evaluation / upscale.
+ * The run column stacks what to make above the run node and how it looks below it, wired through the top and bottom
+ * ports, so the image inputs reach the run node without passing behind another card.
+ * Settings nodes keep a bounded height (long lists scroll inside) so the stack never overlaps.
+ */
 const DEFAULT_POSITIONS: Record<keyof typeof NODE_TYPES, NodePosition> = {
   product: { x: 0, y: 0 },
   reference: { x: 0, y: 400 },
   brand: { x: 0, y: 860 },
-  generate: { x: 380, y: 140 },
-  results: { x: 880, y: 0 },
-  evaluation: { x: 1660, y: 0 },
-  upscale: { x: 1660, y: 480 },
+  cuts: { x: 380, y: 0 },
+  generate: { x: 380, y: 500 },
+  style: { x: 380, y: 780 },
+  results: { x: 840, y: 0 },
+  evaluation: { x: 1580, y: 0 },
+  upscale: { x: 1580, y: 480 },
 };
 
 const Canvas = styled.section`
@@ -96,6 +106,8 @@ function NodeCanvasInner({ library, projectId }: { library: ReferenceLibraryData
   const hasProduct = useCreateStore(state => Boolean(state.productImage));
   const hasReference = Boolean(referenceImage);
   const hasBrand = useCreateStore(state => Boolean(state.brandSelection));
+  const hasCuts = useCreateStore(state => !isPristineBatch(state.batchEntries));
+  const hasStyle = useStyleChangeCount() > 0;
   const isGenerating = useCreateStore(state => state.isGenerating);
   const hasShots = useCreateStore(state => state.generationShots.length > 0);
   const hasSelection = useCreateStore(state => state.selectedShotIds.length > 0);
@@ -126,10 +138,12 @@ function NodeCanvasInner({ library, projectId }: { library: ReferenceLibraryData
     { id: "product-generate", source: "product", sourceHandle: "product", target: "generate", targetHandle: "product", style: edgeStyle(hasProduct) },
     { id: "reference-generate", source: "reference", sourceHandle: "reference", target: "generate", targetHandle: "reference", style: edgeStyle(hasReference) },
     { id: "brand-generate", source: "brand", sourceHandle: "brand", target: "generate", targetHandle: "brand", style: edgeStyle(hasBrand) },
+    { id: "cuts-generate", source: "cuts", sourceHandle: "cuts", target: "generate", targetHandle: "cuts", style: edgeStyle(hasCuts) },
+    { id: "style-generate", source: "style", sourceHandle: "style", target: "generate", targetHandle: "style", style: edgeStyle(hasStyle) },
     { id: "generate-results", source: "generate", sourceHandle: "cuts", target: "results", targetHandle: "cuts", animated: isGenerating, style: edgeStyle(isGenerating || hasShots) },
     { id: "results-evaluation", source: "results", sourceHandle: "selected", target: "evaluation", targetHandle: "selected", style: edgeStyle(hasSelection) },
     { id: "results-upscale", source: "results", sourceHandle: "selected", target: "upscale", targetHandle: "selected", style: edgeStyle(hasSelection) },
-  ], [hasProduct, hasReference, hasBrand, isGenerating, hasShots, hasSelection]);
+  ], [hasProduct, hasReference, hasBrand, hasCuts, hasStyle, isGenerating, hasShots, hasSelection]);
 
   const actions = useMemo<CreateNodeActions>(() => ({
     projectId,
