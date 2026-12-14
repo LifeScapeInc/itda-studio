@@ -1,0 +1,244 @@
+"use client";
+
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import styled from "styled-components";
+import { useShallow } from "zustand/react/shallow";
+import { ChevronDown, ChevronRight, Database, Download, PanelsTopLeft, Upload } from "lucide-react";
+import { useCreateStore } from "@/stores/useCreateStore";
+import { useAppSettingsStore } from "@/stores/useAppSettingsStore";
+import { useBrandStore } from "@/stores/useBrandStore";
+import { EMPTY_UPSCALE_DRAFT, upscaleSelection, useUpscaleStore } from "@/stores/useUpscaleStore";
+import { getBatchCount } from "@/system/create/generation-batch";
+import { belongsToProject } from "@/system/create/generation-library";
+import { getOverallScore } from "@/system/create/overall-score";
+import { getGenerationBrand } from "@/system/create/generation-brand";
+import { readImageFile } from "@/system/create/image-files";
+import { downloadSuperResolutionImage } from "@/system/create/download-images";
+import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
+import { LoadingImage } from "@/components/ui/loading-image";
+import { ImageUploadCard } from "../preparation/image-upload-card";
+import { ProductCategoryField } from "../preparation/product-category-field";
+import { BatchGenerationList } from "../settings/batch-generation-list";
+import { ExpertSettings } from "../settings/expert-settings";
+import { GenerationAction, RegenerationAction } from "../settings/generation-action";
+import { PromptPreview } from "../settings/prompt-preview";
+import { EvaluationScores } from "../settings/evaluation-scores";
+import { GeneratedProgressGrid } from "../staging/generated/generated-progress-grid";
+import { UpscaleControls } from "../upscale/upscale-controls";
+import { NodeFrame, type NodeTone } from "./node-frame";
+
+/** Things nodes ask the canvas to do: dialogs live outside the zoomed canvas, and the panel view is one click away. */
+export type CreateNodeActions = {
+  projectId: string | null;
+  openReferenceLibrary: () => void;
+  openImage: (imageUrl: string, alt: string) => void;
+  openPanelView: (tab?: "settings" | "evaluation" | "upscale") => void;
+};
+export const CreateNodeContext = createContext<CreateNodeActions | null>(null);
+function useNodeActions() {
+  const actions = useContext(CreateNodeContext);
+  if (!actions) throw new Error("CreateNodeContext missing");
+  return actions;
+}
+
+export const NODE_WIDTH = { product: 280, reference: 280, brand: 280, generate: 380, results: 560, evaluation: 320, upscale: 360 } as const;
+
+const Hint = styled.p`margin: 0; color: var(--color-label-studio-comment); font-size: 11px; line-height: 1.6;`;
+const Row = styled.div`display: flex; align-items: center; justify-content: space-between; gap: 8px;`;
+const Tools = styled.div`display: flex; gap: 4px;`;
+const Select = styled.select`
+  width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--color-border); border-radius: 4px;
+  background: var(--color-main-neutral-light); color: var(--color-label-studio-black); font: inherit; font-size: 12px;
+`;
+const Thumbs = styled.div`
+  display: flex; gap: 6px;
+  > div { position: relative; flex: 1; min-width: 0; aspect-ratio: 1; overflow: hidden; border-radius: 4px; background: var(--color-main-neutral-light); }
+  img { object-fit: cover; }
+`;
+/** Upload previews are square in the side panel; in a node a 4:3 box keeps the column short enough to read at a glance. */
+const UploadBox = styled.div`display: flex; > div > label { aspect-ratio: 4 / 3; }`;
+const BatchBox = styled.div`display: flex; height: 200px; min-height: 0; flex-direction: column;`;
+const Toggle = styled.button`
+  display: flex; height: 28px; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent;
+  color: var(--color-label-studio-black); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
+  svg { width: 14px; height: 14px; color: var(--color-label-studio-comment); }
+`;
+const ExpertBox = styled.div`max-height: 360px; overflow-y: auto;`;
+const Flush = styled.div`margin: 0 -12px -12px; > footer { border-radius: 0 0 var(--radius-panel) var(--radius-panel); }`;
+const ResultsBox = styled.div`max-height: 640px; margin: 0 -12px; overflow-y: auto;`;
+const EvaluationBox = styled.div`display: flex; min-height: 120px; max-height: 520px; margin: -12px -12px 0; flex-direction: column;`;
+const UpscaleBox = styled.div`
+  display: flex; max-height: 560px; margin: -12px -12px 0; flex-direction: column; overflow-y: auto;
+  > * { flex: none; }
+`;
+const ResultImage = styled.button`
+  position: relative; width: 100%; aspect-ratio: 1; padding: 0; overflow: hidden; border: 1px solid var(--color-border);
+  border-radius: 4px; background: var(--color-main-neutral-light); cursor: zoom-in;
+  img { width: 100%; height: 100%; object-fit: contain; }
+`;
+const LinkButton = styled.button`
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--color-border);
+  border-radius: 4px; background: var(--color-surface); color: var(--color-label-studio-black); font: inherit; font-size: 12px; cursor: pointer;
+  &:hover { border-color: var(--color-main-primary); }
+  svg { width: 14px; height: 14px; }
+`;
+
+/* ───────────── 1. 제품 이미지 ───────────── */
+export function ProductNode() {
+  const productImage = useCreateStore(state => state.productImage);
+  const setProductImage = useCreateStore(state => state.setProductImage);
+  return <NodeFrame step={1} title="제품 이미지" width={NODE_WIDTH.product}
+    status={productImage ? "준비됨" : "필수"} tone={productImage ? "done" : "idle"}
+    outputs={[{ id: "product", label: "제품" }]}>
+    <UploadBox><ImageUploadCard image={productImage} emptyLabel="가구 이미지 업로드" onChange={setProductImage} /></UploadBox>
+    {productImage ? <ProductCategoryField /> : <Hint>연출할 가구 사진 한 장을 올려 주세요. 범주는 자동으로 채워집니다.</Hint>}
+  </NodeFrame>;
+}
+
+/* ───────────── 2. 레퍼런스 (선택) ───────────── */
+export function ReferenceNode() {
+  const { openReferenceLibrary } = useNodeActions();
+  const referenceImage = useCreateStore(state => state.referenceImage);
+  const setReferenceImage = useCreateStore(state => state.setReferenceImage);
+  const input = useRef<HTMLInputElement>(null);
+  return <NodeFrame step={2} title="레퍼런스" width={NODE_WIDTH.reference}
+    status={referenceImage ? "연결됨" : "건너뜀 · 선택"} tone={referenceImage ? "done" : "skipped"}
+    outputs={[{ id: "reference", label: "레퍼런스" }]}
+    headerActions={<Tools>
+      <TooltipIconAction type="button" caption="레퍼런스 DB 열기" onClick={openReferenceLibrary}><Database size={14} /></TooltipIconAction>
+      <TooltipIconAction type="button" caption="PC에서 업로드" onClick={() => input.current?.click()}><Upload size={14} /></TooltipIconAction>
+    </Tools>}>
+    <UploadBox><ImageUploadCard image={referenceImage} emptyLabel="레퍼런스 DB 열기" onChange={setReferenceImage} onPreviewClick={openReferenceLibrary} /></UploadBox>
+    <Hint>{referenceImage ? "이 사진의 공간 분위기를 참고해서 연출합니다." : "없어도 생성할 수 있어요. 원하는 공간 분위기가 있을 때만 넣어 주세요."}</Hint>
+    <input ref={input} hidden type="file" accept="image/*" onChange={async event => {
+      const file = event.target.files?.[0];
+      if (file) setReferenceImage(await readImageFile(file));
+      event.target.value = "";
+    }} />
+  </NodeFrame>;
+}
+
+/* ───────────── 3. 브랜드 (선택) ───────────── */
+export function BrandNode() {
+  const brands = useBrandStore(state => state.brands);
+  const loaded = useBrandStore(state => state.loaded);
+  const failed = useBrandStore(state => Boolean(state.error));
+  const hydrate = useBrandStore(state => state.hydrate);
+  const selected = useCreateStore(state => state.brandSelection);
+  const setSelected = useCreateStore(state => state.setBrandSelection);
+  useEffect(() => { void hydrate(); }, [hydrate]);
+  const brand = brands.find(item => item.id === selected?.id);
+  const previews = brand?.images.filter(image => image.caseType !== "negative").slice(0, 3) ?? [];
+  return <NodeFrame step={3} title="브랜드" width={NODE_WIDTH.brand}
+    status={selected ? selected.name : "건너뜀 · 선택"} tone={selected ? "done" : "skipped"}
+    outputs={[{ id: "brand", label: "브랜드" }]}>
+    <Select aria-label="브랜드 자료 모음 선택" value={selected?.id ?? ""} disabled={!loaded || failed} onChange={event => {
+      const next = brands.find(item => item.id === event.target.value);
+      setSelected(next ? { id: next.id, name: next.name, version: next.version } : null);
+    }}>
+      <option value="">{loaded ? "브랜드 지정 안 함" : "브랜드 불러오는 중"}</option>
+      {selected && !brand && <option value={selected.id}>{selected.name} · 저장된 지정</option>}
+      {brands.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+    </Select>
+    {previews.length > 0 && <Thumbs>{previews.map(image => <div key={image.id}><LoadingImage src={image.imageUrl} alt={image.name} fill unoptimized sizes="120px" /></div>)}</Thumbs>}
+    <Hint>{failed ? "브랜드 자료를 불러오지 못했습니다." : "지정하면 브랜드 무드로 연출하고, 평가에 브랜드 적합도가 더해집니다."}</Hint>
+  </NodeFrame>;
+}
+
+/* ───────────── 4. 생성 설정 ───────────── */
+export function GenerateNode() {
+  const [expertOpen, setExpertOpen] = useState(false);
+  const isGenerating = useCreateStore(state => state.isGenerating);
+  const productImage = useCreateStore(state => state.productImage);
+  const cutCount = useCreateStore(state => getBatchCount(state.batchEntries));
+  const status = isGenerating ? "생성 중" : !productImage ? "제품 이미지 필요" : cutCount ? `${cutCount}컷 준비` : "컷을 추가하세요";
+  return <NodeFrame step={4} title="생성 설정" width={NODE_WIDTH.generate}
+    status={status} tone={isGenerating ? "running" : productImage && cutCount ? "ready" : "idle"}
+    inputs={[{ id: "product", label: "제품 · 필수" }, { id: "reference", label: "레퍼런스" }, { id: "brand", label: "브랜드" }]}
+    outputs={[{ id: "cuts", label: "컷" }]}
+    headerActions={<PromptPreview />}>
+    <BatchBox><BatchGenerationList /></BatchBox>
+    <Toggle type="button" aria-expanded={expertOpen} onClick={() => setExpertOpen(open => !open)}>
+      {expertOpen ? <ChevronDown /> : <ChevronRight />}전문가 설정 (품질 · 편집 방식 · 채광 · 무드 · 소품)
+    </Toggle>
+    {expertOpen && <ExpertBox><ExpertSettings /></ExpertBox>}
+    <Flush><GenerationAction /></Flush>
+  </NodeFrame>;
+}
+
+/* ───────────── 5. 결과 ───────────── */
+export function ResultsNode() {
+  const { projectId, openImage } = useNodeActions();
+  const mockMode = useAppSettingsStore(state => state.mockMode);
+  const shots = useCreateStore(state => state.generationShots);
+  const selectedShotIds = useCreateStore(state => state.selectedShotIds);
+  const selectShot = useCreateStore(state => state.selectShot);
+  const retryShot = useCreateStore(state => state.retryShot);
+  const requested = useCreateStore(state => state.generationRequested);
+  const isGenerating = useCreateStore(state => state.isGenerating);
+  const activeHistoryId = useCreateStore(state => state.activeHistoryId);
+  const restoreHistory = useCreateStore(state => state.restoreHistory);
+  const history = useCreateStore(useShallow(state => state.generationHistory.filter(item => belongsToProject(item, projectId))));
+  const done = shots.filter(shot => shot.status === "done").length;
+  const failed = shots.filter(shot => shot.status === "error").length;
+  const status = isGenerating ? `생성 중 ${done}/${shots.length}` : shots.length ? `${done}컷${failed ? ` · 실패 ${failed}` : ""}` : "대기";
+  return <NodeFrame step={5} title="결과" width={NODE_WIDTH.results}
+    status={status} tone={isGenerating ? "running" : failed ? "error" : shots.length ? "done" : "idle"}
+    inputs={[{ id: "cuts", label: "컷" }]}
+    outputs={[{ id: "selected", label: "선택한 컷" }]}>
+    <Select aria-label="생성 히스토리 불러오기" value={activeHistoryId ?? ""} onChange={event => { if (event.target.value) restoreHistory(event.target.value); }}>
+      <option value="">{history.length ? `지난 생성 불러오기 (${history.length}개)` : "지난 생성 없음"}</option>
+      {history.map(item => <option key={item.id} value={item.id}>{item.title} · {new Date(item.createdAt).toLocaleDateString("ko-KR")} · {item.shots.length}컷</option>)}
+    </Select>
+    {requested && shots.length ? <ResultsBox>
+      <GeneratedProgressGrid shots={shots} selectedShotIds={selectedShotIds} onSelect={selectShot}
+        onRetry={id => void retryShot(id, mockMode)}
+        onOpenImage={shot => { if (shot.imageUrl) { selectShot(shot.id); openImage(shot.imageUrl, `${shot.label} 생성 결과`); } }} />
+    </ResultsBox> : <Hint>생성하기를 누르면 컷이 여기에 나타납니다. 컷을 클릭해 고르면 평가와 해상도 개선으로 이어집니다. (Shift · Ctrl로 여러 장 선택)</Hint>}
+  </NodeFrame>;
+}
+
+/* ───────────── 6. 평가 ───────────── */
+export function EvaluationNode() {
+  const selectedId = useCreateStore(state => state.selectedShotId);
+  const selected = useCreateStore(state => state.generationShots.find(shot => shot.id === selectedId && shot.status === "done" && shot.imageUrl));
+  const pending = useCreateStore(state => Boolean(selectedId && (state.pendingEvaluationIds.includes(selectedId) || state.reevaluatingIds.includes(selectedId))));
+  const activeHistory = useCreateStore(state => state.generationHistory.find(item => item.id === state.activeHistoryId));
+  const metadata = activeHistory?.shots.find(shot => shot.id === selected?.id)?.metadata;
+  const overall = selected ? getOverallScore(selected, Boolean(getGenerationBrand(metadata))) : undefined;
+  const status = !selected ? "컷 선택 대기" : pending ? "평가 중" : overall === undefined ? "점수 없음" : `종합 ${overall.toFixed(1)}`;
+  return <NodeFrame step={6} title="평가" width={NODE_WIDTH.evaluation}
+    status={status} tone={!selected ? "idle" : pending ? "running" : overall === undefined ? "idle" : "done"}
+    inputs={[{ id: "selected", label: "선택한 컷" }]}>
+    <EvaluationBox><EvaluationScores /></EvaluationBox>
+    <Flush><RegenerationAction /></Flush>
+  </NodeFrame>;
+}
+
+/* ───────────── 7. 해상도 개선 ───────────── */
+export function UpscaleNode() {
+  const { openImage, openPanelView } = useNodeActions();
+  const upscale = useCreateStore(useShallow(upscaleSelection));
+  const renameShot = useCreateStore(state => state.renameShot);
+  const result = useUpscaleStore(state => upscale ? state.results[upscale.key] : undefined);
+  const useReference = useUpscaleStore(state => upscale ? (state.drafts[upscale.key] ?? EMPTY_UPSCALE_DRAFT).useReference : false);
+  const status = !upscale ? "컷 1장 선택" : result?.status === "running" ? "개선 중" : result?.status === "done" ? `완료 · ${result.scale}배` : result?.status === "error" ? "실패" : upscale.uploaded ? "업로드 이미지" : "준비됨";
+  const tone: NodeTone = !upscale ? "idle" : result?.status === "running" ? "running" : result?.status === "done" ? "done" : result?.status === "error" ? "error" : "ready";
+  return <NodeFrame step={7} title="해상도 개선" width={NODE_WIDTH.upscale} status={status} tone={tone}
+    inputs={[{ id: "selected", label: "선택한 컷" }]}>
+    {upscale?.shot.imageUrl ? <>
+      <UpscaleBox>
+        <UpscaleControls key={upscale.key} sessionKey={upscale.key} shotId={upscale.shot.id} src={upscale.shot.imageUrl} title={upscale.shot.label}
+          onRename={title => { if (!upscale.uploaded) renameShot(upscale.shot.id, title); }} />
+      </UpscaleBox>
+      {useReference && <Row><Hint>참고 이미지 영역 지정은 큰 화면에서 해 주세요.</Hint><LinkButton type="button" onClick={() => openPanelView("upscale")}><PanelsTopLeft />패널에서 열기</LinkButton></Row>}
+      {result?.status === "done" && <>
+        <ResultImage type="button" aria-label="개선 결과 크게 보기" onClick={() => openImage(result.src, `${upscale.shot.label} 개선 결과`)}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- object URL from the SR server */}
+          <img src={result.src} alt={`${upscale.shot.label} 개선 결과`} />
+        </ResultImage>
+        <Row><Hint>{result.scale}배로 개선했습니다.</Hint><LinkButton type="button" onClick={() => downloadSuperResolutionImage(result.src, result.scale, upscale.shot.label)}><Download />다운로드</LinkButton></Row>
+      </>}
+    </> : <Hint>결과에서 컷을 한 장만 고르면 여기서 바로 고화질로 키울 수 있어요. 생성 전이라면 올린 제품 이미지를 개선합니다.</Hint>}
+  </NodeFrame>;
+}

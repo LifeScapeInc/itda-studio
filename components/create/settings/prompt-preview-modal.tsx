@@ -1,5 +1,6 @@
 "use client";
 
+import { BodyPortal } from "@/components/ui/body-portal";
 import { useRef, useState } from "react";
 import { X } from "lucide-react";
 import styled from "styled-components";
@@ -27,9 +28,9 @@ export function PromptPreviewModal({ contentSetLabel, quality, prompts, onClose 
   const expanded = expandBatch(entries);
   const [active, setActive] = useState(prompts[0]?.id ?? "");
   const select = (id: string) => { setActive(id); contentRef.current?.querySelector<HTMLElement>(`[data-prompt-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }); };
-  return <Backdrop onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><Modal ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="prompt-preview-title">
+  return <BodyPortal><Backdrop onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><Modal ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="prompt-preview-title">
     <Header><h2 id="prompt-preview-title">최종 생성 프롬프트</h2><ModalCloseAction title="닫기" aria-label="프롬프트 모달 닫기" onClick={onClose}><X /></ModalCloseAction></Header>
     <Summary><p>현재 설정으로 실제 생성 요청에 전달될 컷별 텍스트입니다.</p><div><span>{contentSetLabel}</span><span>{({ low: "Draft", medium: "Normal", high: "High" })[quality]}</span><span>설정 {entries.length}개 · 총 {prompts.length}장</span></div></Summary>
     <Body><Nav aria-label="생성 프롬프트 탐색">{entries.map((entry, index) => <section key={entry.id}>{entry.kind === "preset" && <strong className="preset-name">{GENERATION_PRESETS[entry.presetId].label} · {entry.quantity}세트</strong>}{expanded.filter(shot => shot.makeId === entry.id).map((shot, i) => <button key={shot.id} aria-current={active === shot.id ? "true" : undefined} onClick={() => select(shot.id)}>{entry.kind === "make" ? `생성 ${String(index + 1).padStart(2, "0")}${entry.quantity > 1 ? ` · ${i + 1}` : ""}` : shot.label}<small>{PURPOSE_OPTIONS.find(p => p.id === shot.purpose)?.label} · {COMPOSITION_OPTIONS.find(c => c.id === shot.composition)?.label} · {shot.ratio}</small></button>)}</section>)}</Nav><Content ref={contentRef}>{prompts.length ? prompts.map((item, index) => <article key={item.id} data-prompt-id={item.id}><h3>{String(index + 1).padStart(2, "0")}　{item.label}</h3><pre>{item.prompt}</pre></article>) : <Empty>생성을 추가하면 최종 프롬프트를 확인할 수 있습니다.</Empty>}</Content></Body>
-  </Modal></Backdrop>;
+  </Modal></Backdrop></BodyPortal>;
 }

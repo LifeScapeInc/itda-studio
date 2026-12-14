@@ -1,5 +1,6 @@
 "use client";
 
+import { BodyPortal } from "@/components/ui/body-portal";
 import { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { Layers, Trash2, X } from "lucide-react";
@@ -66,7 +67,7 @@ export function MaskCollectionModal({ title, onClose, onSelect }: {
     try { await useMaskCollectionStore.getState().remove(entry.id); }
     catch { setError("마스크를 삭제하지 못했습니다."); }
   };
-  return <Backdrop onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+  return <BodyPortal><Backdrop onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
     <Modal ref={ref} role="dialog" aria-modal="true" aria-labelledby="mask-collection-title">
       <Header><h2 id="mask-collection-title">마스크 모음 · {title}</h2><ModalCloseAction title="닫기" aria-label="마스크 모음 닫기" onClick={onClose}><X /></ModalCloseAction></Header>
       {error ? <Empty role="alert" style={{ flex: "none", padding: "12px 16px 0" }}>{error}</Empty> : null}
@@ -80,5 +81,5 @@ export function MaskCollectionModal({ title, onClose, onSelect }: {
             <Remove><TooltipIconAction caption="마스크 모음에서 삭제" onClick={() => { void remove(entry); }}><Trash2 /></TooltipIconAction></Remove>
           </Row>)}</List>}
     </Modal>
-  </Backdrop>;
+  </Backdrop></BodyPortal>;
 }

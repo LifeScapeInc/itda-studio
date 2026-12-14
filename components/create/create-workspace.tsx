@@ -13,6 +13,9 @@ import type { ReferenceLibraryData } from "@/system/create/reference-library";
 import { GenerationSettingsPanel } from "./settings/generation-settings-panel";
 import { MaterialPreparationPanel } from "./preparation/material-preparation-panel";
 import { StagingCanvas } from "./staging/staging-canvas";
+import { CreateNodeCanvas } from "./node/create-node-canvas";
+import { CreateViewToggle } from "./node/create-view-toggle";
+import { useCreateViewStore } from "@/stores/useCreateViewStore";
 
 const Workspace = styled.main<{
   $materialWidth: number;
@@ -32,6 +35,16 @@ const Workspace = styled.main<{
   transition: margin-left 220ms ease;
 `;
 
+const NodeWorkspace = styled.main`
+  display: grid;
+  height: 100%;
+  min-height: 0;
+  margin-left: var(--navigation-left-width, 203px);
+  padding: 36px 8px 8px 0;
+  overflow: hidden;
+  transition: margin-left 220ms ease;
+`;
+
 export function CreateWorkspace({
   library,
   requestedProjectId,
@@ -40,6 +53,7 @@ export function CreateWorkspace({
   requestedProjectId: string | null;
 }) {
   const router = useRouter();
+  const viewMode = useCreateViewStore(state => state.mode);
   const materialPanelWidth = useWorkspaceLayoutStore(
     (state) => state.materialPanelWidth,
   );
@@ -89,17 +103,24 @@ export function CreateWorkspace({
     <StudioShell>
       <NavigationTop />
       <NavigationLeft />
-      <Workspace data-resize-layout
-        $materialWidth={materialPanelWidth}
-        $settingsWidth={settingsPanelWidth}
-      >
-        <MaterialPreparationPanel library={library} />
-        <StagingCanvas
-          projectId={requestedProjectId}
-          projectName={requestedProject?.projectName}
-        />
-        <GenerationSettingsPanel />
-      </Workspace>
+      <CreateViewToggle />
+      {viewMode === "node" ? (
+        <NodeWorkspace>
+          <CreateNodeCanvas library={library} projectId={requestedProjectId} />
+        </NodeWorkspace>
+      ) : (
+        <Workspace data-resize-layout
+          $materialWidth={materialPanelWidth}
+          $settingsWidth={settingsPanelWidth}
+        >
+          <MaterialPreparationPanel library={library} />
+          <StagingCanvas
+            projectId={requestedProjectId}
+            projectName={requestedProject?.projectName}
+          />
+          <GenerationSettingsPanel />
+        </Workspace>
+      )}
     </StudioShell>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { BodyPortal } from "@/components/ui/body-portal";
 import { useRef, useState } from "react";
 import Image, { type StaticImageData } from "next/image";
 import { Layers, X } from "lucide-react";
@@ -61,7 +62,7 @@ export function PresetPicker({ onClose, onAdd }: { onClose: () => void; onAdd: (
   const preset = GENERATION_PRESETS[selected];
   const samples = PRESET_SAMPLES[selected];
   const rows = selected === "angle" ? [samples.slice(0, 3), samples.slice(3)] : [samples];
-  return <Backdrop onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><Dialog ref={ref} role="dialog" aria-modal="true" aria-labelledby="preset-title">
+  return <BodyPortal><Backdrop onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><Dialog ref={ref} role="dialog" aria-modal="true" aria-labelledby="preset-title">
     <Header><h2 id="preset-title">프리셋 추가</h2><IconAction aria-label="프리셋 선택 닫기" title="닫기" onClick={onClose}><X /></IconAction></Header>
     <Body><nav aria-label="프리셋 종류">{Object.entries(GENERATION_PRESETS).map(([id, value]) => <Option key={id} $active={selected === id} aria-pressed={selected === id} onClick={() => setSelected(id as PresetId)}>{value.label}<span>{value.makes.length}컷</span></Option>)}</nav><Preview><h3>{preset.label}</h3><p>{preset.makes.length}개의 생성으로 구성된 프리셋입니다.<br />추가 후 생성 목록에서 구성과 세트 수량을 확인할 수 있습니다.</p><Table><div><span>용도</span><span>구도</span><span>비율</span></div>{preset.makes.map((make, index) => <div key={index}><span>{PURPOSE_OPTIONS.find(o => o.id === make.purpose)?.label}</span><span>{COMPOSITION_OPTIONS.find(o => o.id === make.composition)?.label}</span><span>{make.ratio}</span></div>)}</Table><Samples aria-label={`${preset.label} 견본 이미지`}>
       {rows.map((images, rowIndex) => {
@@ -74,5 +75,5 @@ export function PresetPicker({ onClose, onAdd }: { onClose: () => void; onAdd: (
       })}
     </Samples></Preview></Body>
     <Footer><button onClick={onClose}>취소</button><button onClick={() => { onAdd(selected); onClose(); }}><Layers size={14} />이 구성으로 추가</button></Footer>
-  </Dialog></Backdrop>;
+  </Dialog></Backdrop></BodyPortal>;
 }
