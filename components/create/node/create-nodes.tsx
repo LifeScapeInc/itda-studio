@@ -12,6 +12,7 @@ import { getBatchCount } from "@/system/create/generation-batch";
 import { belongsToProject } from "@/system/create/generation-library";
 import { getOverallScore } from "@/system/create/overall-score";
 import { getGenerationBrand } from "@/system/create/generation-brand";
+import { labelForScore, REVIEW_LABEL_TEXT } from "@/system/monitoring/review";
 import { readImageFile } from "@/system/create/image-files";
 import { downloadSuperResolutionImage } from "@/system/create/download-images";
 import { TooltipIconAction } from "@/components/ui/tooltip-icon-action";
@@ -43,44 +44,50 @@ function useNodeActions() {
 
 export const NODE_WIDTH = { product: 280, reference: 280, brand: 280, generate: 380, results: 560, evaluation: 320, upscale: 360 } as const;
 
-const Hint = styled.p`margin: 0; color: var(--color-label-studio-comment); font-size: 11px; line-height: 1.6;`;
-const Row = styled.div`display: flex; align-items: center; justify-content: space-between; gap: 8px;`;
-const Tools = styled.div`display: flex; gap: 4px;`;
+const Hint = styled.p`margin: 0; color: var(--color-label-studio-comment); font-size: 12px; line-height: 1.5;`;
+const Row = styled.div`display: flex; align-items: center; justify-content: space-between; gap: var(--space-2xs);`;
+const Tools = styled.div`display: flex; gap: var(--space-3xs);`;
 const Select = styled.select`
-  width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--color-border); border-radius: 4px;
-  background: var(--color-main-neutral-light); color: var(--color-label-studio-black); font: inherit; font-size: 12px;
+  width: 100%; height: 32px; padding: 0 var(--space-2xs); border: 1px solid var(--color-border); border-radius: 4px;
+  background: var(--color-surface); color: var(--color-label-studio-black); font: inherit; font-size: 13px;
+  &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: -1px; }
 `;
 const Thumbs = styled.div`
-  display: flex; gap: 6px;
-  > div { position: relative; flex: 1; min-width: 0; aspect-ratio: 1; overflow: hidden; border-radius: 4px; background: var(--color-main-neutral-light); }
+  display: flex; gap: var(--space-2xs);
+  > div { position: relative; flex: 1; min-width: 0; aspect-ratio: 1; overflow: hidden; border-radius: 4px; background: var(--color-main-neutral); }
   img { object-fit: cover; }
 `;
 /** Upload previews are square in the side panel; in a node a 4:3 box keeps the column short enough to read at a glance. */
 const UploadBox = styled.div`display: flex; > div > label { aspect-ratio: 4 / 3; }`;
 const BatchBox = styled.div`display: flex; height: 200px; min-height: 0; flex-direction: column;`;
 const Toggle = styled.button`
-  display: flex; height: 28px; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent;
-  color: var(--color-label-studio-black); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
+  display: flex; height: 28px; align-items: center; gap: var(--space-2xs); padding: 0; border: 0; background: transparent;
+  color: var(--color-label-studio-black); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
   svg { width: 14px; height: 14px; color: var(--color-label-studio-comment); }
+  &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: 2px; border-radius: 4px; }
 `;
 const ExpertBox = styled.div`max-height: 360px; overflow-y: auto;`;
-const Flush = styled.div`margin: 0 -12px -12px; > footer { border-radius: 0 0 var(--radius-panel) var(--radius-panel); }`;
-const ResultsBox = styled.div`max-height: 640px; margin: 0 -12px; overflow-y: auto;`;
-const EvaluationBox = styled.div`display: flex; min-height: 120px; max-height: 520px; margin: -12px -12px 0; flex-direction: column;`;
+const Flush = styled.div`margin: 0 calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)); > footer { border-radius: 0 0 var(--radius-panel) var(--radius-panel); }`;
+const ResultsBox = styled.div`max-height: 640px; margin: 0 calc(-1 * var(--space-xs)); overflow-y: auto;`;
+const EvaluationBox = styled.div`display: flex; min-height: 120px; max-height: 520px; margin: calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)) 0; flex-direction: column;`;
 const UpscaleBox = styled.div`
-  display: flex; max-height: 560px; margin: -12px -12px 0; flex-direction: column; overflow-y: auto;
+  display: flex; max-height: 560px; margin: calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)) 0; flex-direction: column; overflow-y: auto;
   > * { flex: none; }
 `;
 const ResultImage = styled.button`
   position: relative; width: 100%; aspect-ratio: 1; padding: 0; overflow: hidden; border: 1px solid var(--color-border);
-  border-radius: 4px; background: var(--color-main-neutral-light); cursor: zoom-in;
+  border-radius: 4px; background: var(--color-main-neutral); cursor: zoom-in;
+  &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: 2px; }
   img { width: 100%; height: 100%; object-fit: contain; }
 `;
 const LinkButton = styled.button`
-  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--color-border);
-  border-radius: 4px; background: var(--color-surface); color: var(--color-label-studio-black); font: inherit; font-size: 12px; cursor: pointer;
-  &:hover { border-color: var(--color-main-primary); }
+  display: inline-flex; flex: none; align-items: center; gap: var(--space-2xs); height: 28px; padding: 0 var(--space-xs); border: 1px solid var(--color-border);
+  border-radius: 4px; background: var(--color-surface); color: var(--color-label-studio-black); font: inherit; font-size: 13px; cursor: pointer;
+  transition: background-color 120ms ease;
+  &:hover { background: var(--color-main-neutral-light); }
+  &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: 2px; }
   svg { width: 14px; height: 14px; }
+  @media (prefers-reduced-motion: reduce) { transition: none; }
 `;
 
 /* ───────────── 1. 제품 이미지 ───────────── */
@@ -109,7 +116,7 @@ export function ReferenceNode() {
       <TooltipIconAction type="button" caption="PC에서 업로드" onClick={() => input.current?.click()}><Upload size={14} /></TooltipIconAction>
     </Tools>}>
     <UploadBox><ImageUploadCard image={referenceImage} emptyLabel="레퍼런스 DB 열기" onChange={setReferenceImage} onPreviewClick={openReferenceLibrary} /></UploadBox>
-    <Hint>{referenceImage ? "이 사진의 공간 분위기를 참고해서 연출합니다." : "없어도 생성할 수 있어요. 원하는 공간 분위기가 있을 때만 넣어 주세요."}</Hint>
+    <Hint>{referenceImage ? "이 사진의 공간 분위기를 참고해서 연출합니다." : "없어도 생성할 수 있습니다. 원하는 공간 분위기가 있을 때만 넣어 주세요."}</Hint>
     <input ref={input} hidden type="file" accept="image/*" onChange={async event => {
       const file = event.target.files?.[0];
       if (file) setReferenceImage(await readImageFile(file));
@@ -151,7 +158,7 @@ export function GenerateNode() {
   const isGenerating = useCreateStore(state => state.isGenerating);
   const productImage = useCreateStore(state => state.productImage);
   const cutCount = useCreateStore(state => getBatchCount(state.batchEntries));
-  const status = isGenerating ? "생성 중" : !productImage ? "제품 이미지 필요" : cutCount ? `${cutCount}컷 준비` : "컷을 추가하세요";
+  const status = isGenerating ? "생성 중..." : !productImage ? "제품 이미지 필요" : cutCount ? `${cutCount}장 준비` : "컷을 추가해 주세요";
   return <NodeFrame step={4} title="생성 설정" width={NODE_WIDTH.generate}
     status={status} tone={isGenerating ? "running" : productImage && cutCount ? "ready" : "idle"}
     inputs={[{ id: "product", label: "제품 · 필수" }, { id: "reference", label: "레퍼런스" }, { id: "brand", label: "브랜드" }]}
@@ -181,7 +188,7 @@ export function ResultsNode() {
   const history = useCreateStore(useShallow(state => state.generationHistory.filter(item => belongsToProject(item, projectId))));
   const done = shots.filter(shot => shot.status === "done").length;
   const failed = shots.filter(shot => shot.status === "error").length;
-  const status = isGenerating ? `생성 중 ${done}/${shots.length}` : shots.length ? `${done}컷${failed ? ` · 실패 ${failed}` : ""}` : "대기";
+  const status = isGenerating ? `생성 중... ${done}/${shots.length}` : shots.length ? `${done}장${failed ? ` · 실패 ${failed}장` : ""}` : "대기";
   return <NodeFrame step={5} title="결과" width={NODE_WIDTH.results}
     status={status} tone={isGenerating ? "running" : failed ? "error" : shots.length ? "done" : "idle"}
     inputs={[{ id: "cuts", label: "컷" }]}
@@ -194,7 +201,7 @@ export function ResultsNode() {
       <GeneratedProgressGrid shots={shots} selectedShotIds={selectedShotIds} onSelect={selectShot}
         onRetry={id => void retryShot(id, mockMode)}
         onOpenImage={shot => { if (shot.imageUrl) { selectShot(shot.id); openImage(shot.imageUrl, `${shot.label} 생성 결과`); } }} />
-    </ResultsBox> : <Hint>생성하기를 누르면 컷이 여기에 나타납니다. 컷을 클릭해 고르면 평가와 해상도 개선으로 이어집니다. (Shift · Ctrl로 여러 장 선택)</Hint>}
+    </ResultsBox> : <Hint>생성하기를 누르면 컷이 여기에 나타납니다. 컷을 클릭해 고르면 평가와 해상도 개선으로 이어집니다. 여러 장은 Shift · Ctrl을 누른 채 골라 주세요.</Hint>}
   </NodeFrame>;
 }
 
@@ -206,9 +213,10 @@ export function EvaluationNode() {
   const activeHistory = useCreateStore(state => state.generationHistory.find(item => item.id === state.activeHistoryId));
   const metadata = activeHistory?.shots.find(shot => shot.id === selected?.id)?.metadata;
   const overall = selected ? getOverallScore(selected, Boolean(getGenerationBrand(metadata))) : undefined;
-  const status = !selected ? "컷 선택 대기" : pending ? "평가 중" : overall === undefined ? "점수 없음" : `종합 ${overall.toFixed(1)}`;
+  const label = overall === undefined ? "unscored" : labelForScore(overall);
+  const status = !selected ? "컷 선택 대기" : pending ? "평가 중..." : overall === undefined ? REVIEW_LABEL_TEXT.unscored : `${REVIEW_LABEL_TEXT[label]} · ${overall.toFixed(1)}`;
   return <NodeFrame step={6} title="평가" width={NODE_WIDTH.evaluation}
-    status={status} tone={!selected ? "idle" : pending ? "running" : overall === undefined ? "idle" : "done"}
+    status={status} tone={!selected ? "idle" : pending ? "running" : label === "unscored" ? "idle" : label}
     inputs={[{ id: "selected", label: "선택한 컷" }]}>
     <EvaluationBox><EvaluationScores /></EvaluationBox>
     <Flush><RegenerationAction /></Flush>
@@ -222,7 +230,7 @@ export function UpscaleNode() {
   const renameShot = useCreateStore(state => state.renameShot);
   const result = useUpscaleStore(state => upscale ? state.results[upscale.key] : undefined);
   const useReference = useUpscaleStore(state => upscale ? (state.drafts[upscale.key] ?? EMPTY_UPSCALE_DRAFT).useReference : false);
-  const status = !upscale ? "컷 1장 선택" : result?.status === "running" ? "개선 중" : result?.status === "done" ? `완료 · ${result.scale}배` : result?.status === "error" ? "실패" : upscale.uploaded ? "업로드 이미지" : "준비됨";
+  const status = !upscale ? "컷 1장 선택" : result?.status === "running" ? "해상도 개선 중..." : result?.status === "done" ? `완료 · ${result.scale}배` : result?.status === "error" ? "실패" : upscale.uploaded ? "업로드 이미지" : "준비됨";
   const tone: NodeTone = !upscale ? "idle" : result?.status === "running" ? "running" : result?.status === "done" ? "done" : result?.status === "error" ? "error" : "ready";
   return <NodeFrame step={7} title="해상도 개선" width={NODE_WIDTH.upscale} status={status} tone={tone}
     inputs={[{ id: "selected", label: "선택한 컷" }]}>
@@ -239,6 +247,6 @@ export function UpscaleNode() {
         </ResultImage>
         <Row><Hint>{result.scale}배로 개선했습니다.</Hint><LinkButton type="button" onClick={() => downloadSuperResolutionImage(result.src, result.scale, upscale.shot.label)}><Download />다운로드</LinkButton></Row>
       </>}
-    </> : <Hint>결과에서 컷을 한 장만 고르면 여기서 바로 고화질로 키울 수 있어요. 생성 전이라면 올린 제품 이미지를 개선합니다.</Hint>}
+    </> : <Hint>결과에서 컷을 한 장만 고르면 여기서 바로 해상도를 개선합니다. 생성 전이라면 올린 제품 이미지를 개선합니다.</Hint>}
   </NodeFrame>;
 }

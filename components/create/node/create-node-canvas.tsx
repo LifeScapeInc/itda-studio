@@ -30,8 +30,8 @@ const DEFAULT_POSITIONS: Record<keyof typeof NODE_TYPES, NodePosition> = {
   brand: { x: 0, y: 770 },
   generate: { x: 380, y: 140 },
   results: { x: 880, y: 0 },
-  evaluation: { x: 1580, y: 0 },
-  upscale: { x: 1580, y: 480 },
+  evaluation: { x: 1660, y: 0 },
+  upscale: { x: 1660, y: 480 },
 };
 
 const Canvas = styled.section`
@@ -41,29 +41,37 @@ const Canvas = styled.section`
   overflow: hidden;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-panel);
-  background: var(--color-main-neutral-light);
+  background: var(--color-background-workspace);
+  --xy-background-pattern-color: var(--color-border);
 
   .react-flow__node { cursor: default; }
-  .react-flow__handle { width: 10px; height: 10px; border: 2px solid var(--color-surface); background: var(--color-main-primary); }
-  .react-flow__edge-path { stroke-width: 2; }
+  /* Ports are small squares (no new circles), drawn in the neutral ink rather than the brand colour. */
+  .react-flow__handle { width: 8px; height: 8px; border: 1px solid var(--color-label-studio-comment); border-radius: 2px; background: var(--color-surface); }
+  .react-flow__edge-path { stroke-width: 1.5; }
   .react-flow__controls { box-shadow: none; border: 1px solid var(--color-border); border-radius: 4px; overflow: hidden; }
+  .react-flow__controls-button { border-color: var(--color-border); background: var(--color-surface); color: var(--color-label-studio-black); fill: currentColor; }
+  .react-flow__controls-button:hover { background: var(--color-main-neutral-light); }
+  @media (prefers-reduced-motion: reduce) { .react-flow__edge.animated path { animation: none; } }
 `;
 const Toolbar = styled.div`
   position: absolute; z-index: 5; top: 12px; left: 12px;
-  display: flex; align-items: center; gap: 8px;
-  p { margin: 0; color: var(--color-label-studio-comment); font-size: 11px; }
+  display: flex; align-items: center; gap: var(--space-xs);
+  p { margin: 0; color: var(--color-label-studio-comment); font-size: 12px; }
   button {
-    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--color-border);
-    border-radius: 4px; background: var(--color-surface); color: var(--color-label-studio-black); font: inherit; font-size: 12px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: var(--space-2xs); height: 28px; padding: 0 var(--space-xs); border: 1px solid var(--color-border);
+    border-radius: 4px; background: var(--color-surface); color: var(--color-label-studio-black); font: inherit; font-size: 13px; cursor: pointer;
+    transition: background-color 120ms ease;
     svg { width: 14px; height: 14px; }
-    &:hover { border-color: var(--color-main-primary); }
+    &:hover { background: var(--color-main-neutral-light); }
+    &:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { transition: none; }
   }
 `;
 
 function edgeStyle(active: boolean) {
   return active
-    ? { stroke: "var(--color-main-primary)" }
-    : { stroke: "var(--color-label-studio-comment)", strokeOpacity: 0.45, strokeDasharray: "6 6" };
+    ? { stroke: "var(--color-label-studio-comment)" }
+    : { stroke: "var(--color-label-disabled)", strokeDasharray: "4 4" };
 }
 
 function NodeCanvasInner({ library, projectId }: { library: ReferenceLibraryData; projectId: string | null }) {
@@ -122,7 +130,7 @@ function NodeCanvasInner({ library, projectId }: { library: ReferenceLibraryData
     <Canvas aria-label="노드 작업 화면">
       <Toolbar>
         <button type="button" onClick={resetLayout}><LayoutTemplate />배치 초기화</button>
-        <p>노드 위쪽 제목줄을 잡고 옮길 수 있어요 · 빈 곳을 끌면 화면 이동 · 휠로 확대/축소</p>
+        <p>제목줄을 끌어 노드를 옮기고, 빈 곳을 끌어 화면을 이동합니다. 휠로 확대·축소합니다.</p>
       </Toolbar>
       <ReactFlow
         nodes={nodes}

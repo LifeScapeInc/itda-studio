@@ -8,13 +8,17 @@ const Group = styled.div`
   position: fixed; z-index: 21; top: 4px; right: 12px;
   display: flex; height: 28px; border: 1px solid var(--color-border); border-radius: 4px; overflow: hidden; background: var(--color-surface);
   button {
-    display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; background: transparent;
+    display: inline-flex; align-items: center; gap: var(--space-2xs); padding: 0 var(--space-xs); border: 0; background: transparent;
     color: var(--color-label-studio-comment); font: inherit; font-size: 12px; cursor: pointer;
+    transition: background-color 120ms ease;
     svg { width: 14px; height: 14px; }
+    &:hover { background: var(--color-main-neutral-light); }
   }
   button + button { border-left: 1px solid var(--color-border); }
-  button[aria-checked="true"] { background: var(--color-main-primary); color: var(--color-surface); }
+  /* The selected segment takes the brand colour and the heavier weight, so it is not marked by colour alone. */
+  button[aria-checked="true"] { background: var(--color-main-primary); color: var(--color-surface); font-weight: 500; }
   button:focus-visible { outline: 2px solid var(--color-main-primary); outline-offset: -2px; }
+  @media (prefers-reduced-motion: reduce) { button { transition: none; } }
 `;
 
 const OPTIONS: { mode: CreateViewMode; label: string; icon: typeof Columns3 }[] = [

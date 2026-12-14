@@ -1,53 +1,96 @@
 "use client";
 
 import type { ReactNode } from "react";
-import styled from "styled-components";
+import styled, { css, keyframes } from "styled-components";
 import { Handle, Position } from "@xyflow/react";
+import { Check, Circle, CircleCheck, CircleDashed, CircleX, Clock3, LoaderCircle, Minus } from "lucide-react";
 
-export type NodeTone = "idle" | "ready" | "running" | "done" | "skipped" | "error";
+/**
+ * Work states of a node, plus the three review labels the evaluation node shows.
+ * Review labels use the status colours, and only ever next to their icon and text.
+ */
+export type NodeTone = "idle" | "ready" | "running" | "done" | "skipped" | "error" | "accepted" | "review" | "rejected";
+
+const spin = keyframes`to { transform: rotate(360deg); }`;
 
 const Frame = styled.article<{ $width: number; $tone: NodeTone }>`
   display: flex;
   width: ${({ $width }) => $width}px;
   flex-direction: column;
-  border: 1px solid ${({ $tone }) => $tone === "running" ? "var(--color-main-primary)" : "var(--color-border)"};
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-panel);
   background: var(--color-surface);
-  box-shadow: 0 4px 16px rgb(32 29 23 / 8%);
-  opacity: ${({ $tone }) => $tone === "skipped" ? 0.72 : 1};
-  .react-flow__node.selected > & { border-color: var(--color-main-primary); }
+  opacity: ${({ $tone }) => $tone === "skipped" ? 0.8 : 1};
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+  /* Selection is shown by a thicker frame, not by colour alone. */
+  .react-flow__node.selected > & { border-color: var(--color-label-studio-black); box-shadow: 0 0 0 1px var(--color-label-studio-black); }
+  @media (prefers-reduced-motion: reduce) { transition: none; }
 `;
 const Header = styled.header`
   display: flex;
-  height: 40px;
+  height: 44px;
   flex: none;
   align-items: center;
-  gap: 8px;
-  padding: 0 12px;
+  gap: var(--space-2xs);
+  padding: 0 var(--space-xs);
   border-bottom: 1px solid var(--color-border);
   border-radius: var(--radius-panel) var(--radius-panel) 0 0;
-  background: var(--color-main-neutral-light);
+  background: var(--color-background-panel);
   cursor: grab;
   &:active { cursor: grabbing; }
-  .step { display: grid; width: 20px; height: 20px; flex: none; place-items: center; border-radius: 50%; background: var(--color-main-primary); color: var(--color-surface); font-size: 11px; font-weight: 600; }
-  h3 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  h3 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 `;
-const Status = styled.span<{ $tone: NodeTone }>`
+const Step = styled.span`
+  display: grid;
+  min-width: 20px;
+  height: 20px;
   flex: none;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  line-height: 16px;
+  place-items: center;
+  padding: 0 var(--space-3xs);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-surface);
+  color: var(--color-label-studio-comment);
+  font-variant-numeric: tabular-nums;
+`;
+const toneStyle: Record<NodeTone, ReturnType<typeof css>> = {
+  idle: css`color: var(--color-label-studio-comment);`,
+  skipped: css`color: var(--color-label-studio-comment);`,
+  ready: css`color: var(--color-label-studio-black);`,
+  done: css`color: var(--color-label-studio-black);`,
+  running: css`border-color: transparent; background: var(--color-main-tertiary); color: var(--color-label-studio-black);`,
+  error: css`border-color: var(--color-status-critical); color: var(--color-status-critical);`,
+  accepted: css`border-color: var(--color-status-good); color: var(--color-status-good);`,
+  review: css`border-color: transparent; background: var(--color-status-warning); color: var(--color-status-on-warning);`,
+  rejected: css`border-color: var(--color-status-critical); color: var(--color-status-critical);`,
+};
+const Status = styled.span<{ $tone: NodeTone }>`
+  display: inline-flex;
+  max-width: 160px;
+  height: 22px;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3xs);
+  padding: 0 var(--space-2xs) 0 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-surface);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  background: ${({ $tone }) => $tone === "running" ? "var(--color-main-primary)" : $tone === "error" ? "#d9534f" : "var(--color-main-neutral)"};
-  color: ${({ $tone }) => $tone === "running" || $tone === "error" ? "var(--color-surface)" : $tone === "done" || $tone === "ready" ? "var(--color-label-studio-black)" : "var(--color-label-studio-comment)"};
+  svg { width: 12px; height: 12px; flex: none; stroke-width: 2; }
+  span { overflow: hidden; text-overflow: ellipsis; }
+  ${({ $tone }) => toneStyle[$tone]}
+  ${({ $tone }) => $tone === "running" && css`
+    svg { animation: ${spin} 900ms linear infinite; }
+    @media (prefers-reduced-motion: reduce) { svg { animation: none; } }
+  `}
 `;
 const Body = styled.div`
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
   cursor: default;
 `;
 const Port = styled.span<{ $side: "left" | "right"; $top: number }>`
@@ -56,18 +99,29 @@ const Port = styled.span<{ $side: "left" | "right"; $top: number }>`
   ${({ $side }) => $side === "left" ? "right: calc(100% + 10px);" : "left: calc(100% + 10px);"}
   transform: translateY(-50%);
   color: var(--color-label-studio-comment);
-  font-size: 10px;
   white-space: nowrap;
   pointer-events: none;
 `;
 
+const TONE_ICON: Record<NodeTone, typeof Check> = {
+  idle: CircleDashed,
+  skipped: Minus,
+  ready: Circle,
+  done: Check,
+  running: LoaderCircle,
+  error: CircleX,
+  accepted: CircleCheck,
+  review: Clock3,
+  rejected: CircleX,
+};
+
 export type NodePort = { id: string; label: string };
 
 /** Port positions: the first port sits beside the header, the rest step down from there. */
-const portTop = (index: number) => 20 + index * 28;
+const portTop = (index: number) => 22 + index * 28;
 
 /**
- * The shared shell of every node: a draggable header (step number, title, status chip),
+ * The shared shell of every node: a draggable header (step number, title, status),
  * a body that keeps clicks, typing and scrolling for itself (nodrag / nowheel / nopan),
  * and labelled input ports on the left and output ports on the right.
  */
@@ -82,21 +136,22 @@ export function NodeFrame({ step, title, status, tone, width, inputs = [], outpu
   headerActions?: ReactNode;
   children: ReactNode;
 }) {
+  const Icon = TONE_ICON[tone];
   return <Frame $width={width} $tone={tone} aria-label={`${step}. ${title}`}>
     {inputs.map((port, index) => <span key={port.id}>
       <Handle type="target" id={port.id} position={Position.Left} isConnectable={false} style={{ top: portTop(index) }} />
-      <Port $side="left" $top={portTop(index)}>{port.label}</Port>
+      <Port className="type-xsmall-thin" $side="left" $top={portTop(index)}>{port.label}</Port>
     </span>)}
     <Header className="itda-node-drag">
-      <span className="step">{step}</span>
-      <h3>{title}</h3>
+      <Step className="type-xsmall-thin" aria-hidden="true">{step}</Step>
+      <h3 className="type-small-head">{title}</h3>
       {headerActions}
-      <Status $tone={tone}>{status}</Status>
+      <Status className="type-xsmall-thin" $tone={tone} title={status}><Icon aria-hidden="true" /><span>{status}</span></Status>
     </Header>
     <Body className="nodrag nowheel nopan">{children}</Body>
     {outputs.map((port, index) => <span key={port.id}>
       <Handle type="source" id={port.id} position={Position.Right} isConnectable={false} style={{ top: portTop(index) }} />
-      <Port $side="right" $top={portTop(index)}>{port.label}</Port>
+      <Port className="type-xsmall-thin" $side="right" $top={portTop(index)}>{port.label}</Port>
     </span>)}
   </Frame>;
 }
